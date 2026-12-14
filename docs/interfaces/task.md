@@ -14,7 +14,6 @@ A task defines what the robot should achieve: the objects in the scene, the goal
 | `goal` | Yes | Returns the final goal for the `task` group of the observation |
 | `target` | No | Returns the next end-effector pose and gripper opening. By default this is the goal itself, with the gripper unchanged |
 | `status` | Yes | Says which environments have succeeded and which have failed |
-| `reward` | No | A number per environment for training. Zero by default |
 | `extra_observations` | No | Named values of its own to add to the `task` group |
 | `extra_metrics` | No | Named per-episode values of its own to report |
 
@@ -35,9 +34,9 @@ flowchart LR
 ```
 
 1. `objects` is called once, before the scene is built. It can only use the task's parameters.
-2. The task then receives its context: number of environments, device, control period, robot description, and a way to place objects.
+2. The task then receives its context: number of environments, device, control period, robot description, forward kinematics, and a way to place objects.
 3. `reset` is called once per control step. Its values are true for all environments at the start, then only for those whose episode has just ended.
-4. `goal`, `target`, `status` and `reward` are called once per control step.
+4. `goal`, `target` and `status` are called once per control step.
 
 ## Reset
 
@@ -72,11 +71,9 @@ The target plays no part in judging success.
 - Zone violations are not a task failure. They are measured separately, so a run can show that a controller succeeded and also entered a zone.
 - Timeouts and unstable physics are handled by the simulator. See [how an episode ends](README.md#how-an-episode-ends).
 
-## Reward
-
-The reward exists for people who want to train policies. It is never used in the reported metrics, so changing it cannot change a result. A task without a reward works everywhere except training.
-
 ## Tasks that ship with the tool
+
+A task is a class based on `hrisim.tasks.Task`. `src/hrisim/tasks/reach.py` is a short example. So far the parts `objects`, `extra_observations` and `extra_metrics` are not available, and neither is `pick_and_place`.
 
 | Name | Goal | Success | Failure |
 | --- | --- | --- | --- |
@@ -86,10 +83,21 @@ The reward exists for people who want to train policies. It is never used in the
 
 **Reaching with a human nearby is not a separate task.** It is `reach` with a human and zones added in the config. Any task can be combined with any human motion and any zones in the same way.
 
+### Settings of `reach`
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `spread` | How far from the home pose a goal can be, in radians per joint | 0.6 |
+| `position_tolerance` | How close the end effector must get, in meters | 0.01 |
+| `orientation_tolerance` | The same for its orientation, in radians | Off, only the position counts |
+| `hold_s` | How long it must stay there | 0.5 |
+
+Goals are made by drawing joint positions and calculating where they put the end effector. Every goal is therefore within reach.
+
 ## Rules
 
 - A task must treat all environments independently. Nothing in one may depend on another.
-- `status` and `reward` must not change the scene.
+- `status` must not change the scene.
 - A task must not read which controller is running.
 
 ## Open decisions

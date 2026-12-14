@@ -4,7 +4,7 @@ Five stages. Each one can be tested and checked on its own.
 
 | Stage | Goal | Status |
 | --- | --- | --- |
-| [1. Core](stage-1-core.md) | Run the `reach` task from a config file and get result files. | In progress |
+| [1. Core](stage-1-core.md) | Run the `reach` task from a config file and get result files. | Done on 2026-12-14 |
 | [2. Safety](stage-2-safety.md) | Add the human, and measure and prevent violations. | Not started |
 | [3. Manipulation](stage-3-manipulation.md) | Pick up and place an object, using two different controllers. | Not started |
 | [4. Website](stage-4-website.md) | Start, stop, watch and compare runs in the browser. | Not started |

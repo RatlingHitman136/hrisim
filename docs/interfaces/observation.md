@@ -17,6 +17,8 @@ The observation is everything a controller or filter may know at one control ste
 | `contact` | *Planned* | Compliant control |
 | `camera` | *Planned* | Vision policies, perception |
 
+So far `model` and `human` are not available.
+
 ### `meta`
 
 | Field | Shape | Meaning |

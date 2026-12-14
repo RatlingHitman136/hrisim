@@ -17,6 +17,18 @@ A zone is a region the robot must stay out of, or must stay inside. Zones are da
 | `active` | Time windows within the episode when the zone applies | Always |
 | `links` | Which robot links it applies to | All moving links and the payload |
 
+In the config, a zone looks like this:
+
+```yaml
+- name: shelf
+  shape: {type: sphere, radius: {min: 0.05, max: 0.15}}
+  position: [0.45, -0.3, 0.45]
+  active: [[0.5, 10]]        # from 0.5 to 10 seconds
+  links: [hand, left_finger, right_finger]
+```
+
+The other shapes are `{type: capsule, radius: …, length: …}`, `{type: box, size: [x, y, z]}` and `{type: half_space}`.
+
 The fixed base is left out by default because it can never move out of a zone. Leaving out further links is useful too, for example when a hand has to reach into an area that the elbow must avoid.
 
 ### Shapes

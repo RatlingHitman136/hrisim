@@ -14,13 +14,35 @@ A controller turns one observation into one command for every environment. A saf
 | `act` | Yes | Takes the observation, returns the command |
 | `reset` | No | Takes one true-or-false value per environment, true for those starting a new episode, so memory such as integrators can be cleared |
 
+This is a complete controller that brings every joint to rest:
+
+```python
+from hrisim.controllers import Controller
+
+
+class Brake(Controller):
+    mode = "joint_velocity"  # what act returns
+    groups = ()              # observation groups beyond meta, robot and task
+
+    class Params(Controller.Params):
+        strength: float = 0.5
+
+    def act(self, observation):
+        return self.params.strength * observation.robot.joint_velocity
+```
+
+Save it as `my_controller.py` next to your config file and use it with `type: my_controller:Brake`.
+
 ## What it receives when created
 
 - Number of environments, device and time between control steps
 - Robot description: joint names, limits on position, velocity and torque, and link names and sizes
 - Its own parameters, already checked
+- Inverse kinematics, as `context.inverse_kinematics()`
 
 ## Command modes
+
+So far only joint velocity is available. The gripper stays open.
 
 Every command ends up as joint torques, but by a different route. Only joint torque commands bypass the safety filter.
 

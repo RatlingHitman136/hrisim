@@ -10,6 +10,7 @@
 - `physics.py`: the torque path, gripper command and task objects.
 - `grasp.py`: detects a held object from contact with both fingers, and adds it as the `payload` link for zones.
 - `tasks/pick_and_place.py`: the seven target steps, plus success and failure.
+- `tasks/base.py`: the optional parts `objects`, `extra_observations` and `extra_metrics`.
 
 ## Automatic tests
 

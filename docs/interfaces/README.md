@@ -11,8 +11,8 @@
 | Controller and filter | People testing their own controller | [controller.md](controller.md) |
 | Zone | People describing a workspace or adding zone behavior | [zones.md](zones.md) |
 | Task | People adding a new task | [task.md](task.md) |
-| Robot description | People adding a robot: joints, limits, link capsules, home pose, joint gains, motor inertia, gripper range, end-effector point | Not written yet |
-| Metrics format | People analyzing results | Not written yet |
+| Robot description | People adding a robot: joints, limits, link capsules, home pose, joint gains, motor inertia, gripper range, end-effector point | [robot.md](robot.md) |
+| Metrics format | People analyzing results | [metrics.md](metrics.md) |
 | HTTP API | The website and scripts that steer a run | Not written yet |
 
 Everything else is internal, including the physics, the human model and the viewer. It is described in [architecture.md](../architecture.md). Types from Newton, Warp and MuJoCo never appear in a public interface, so a change in those libraries does not reach your code.

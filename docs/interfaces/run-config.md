@@ -4,6 +4,45 @@
 
 A run is described by one YAML file. The file, the package version and the GPU model should be enough for someone else to repeat the run and get statistically matching metrics.
 
+```sh
+uv run hrisim check examples/reach_zones.yaml   # only look for mistakes
+uv run hrisim run examples/reach_zones.yaml     # run it
+```
+
+## Example
+
+```yaml
+schema: 1
+run:
+  name: reach-zones
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 5
+  episode_length_s: 10
+robot:
+  type: franka_fr3
+  start_noise: 0.2
+task:
+  type: reach
+controller:
+  type: joint_pd
+zones:
+  items:
+    - name: machine
+      shape: {type: box, size: [0.3, 0.2, 0.5]}
+      position: [0.55, {min: 0.2, max: 0.4}, 0.25]
+      margin: 0.02
+```
+
+## Not available yet
+
+These are described here but rejected by the config check for now. The [plan](../plan/README.md) says when they arrive.
+
+- The sections `human` and `filters`
+- `run.target_precision`, `output.record_env`, `output.checkpoint_minutes`
+- `monitor` modes other than `log`, and its other settings
+- Zones attached to anything but the environment
+
 ## Sections
 
 | Section | Describes | Required |
@@ -57,7 +96,7 @@ An environment that completes its episodes early keeps simulating until the othe
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `task.type`, `controller.type` | A built-in name, or the import path of your own class | Required |
+| `task.type`, `controller.type` | A built-in name, or your own class as `module:Class`. The module may sit next to the config file | Required |
 | `task.params`, `controller.params` | Settings defined by that task or controller | Its own defaults |
 | `controller.rate_hz` | How often the controller runs | 100 |
 
@@ -118,7 +157,7 @@ A resumed run keeps its finished episodes. Those that were still going start aga
 
 ## Random values
 
-Any numeric setting of the human, the task or a zone accepts either a fixed value or a uniform range. A range is drawn again for each environment at each reset. `human.sensing_rate_hz` is the exception and must be a fixed value.
+Any numeric setting of the human, the task or a zone accepts either a fixed value or a uniform range. Write a range as `{min: 0.2, max: 0.4}`. For zones this works for sizes, positions and margins. A range is drawn again for each environment at each reset. `human.sensing_rate_hz` is the exception and must be a fixed value.
 
 ## Checks before a run starts
 

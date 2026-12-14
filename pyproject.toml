@@ -2,11 +2,32 @@
 name = "hrisim"
 version = "0.1.0"
 description = "GPU-parallel simulator for robot arms around restriction zones"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "gitpython>=3.2.1",
     "newton[importers,sim]==1.9.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
     "torch>=2.15.0",
     "viser>=1.1.1",
     "websockets>=16.1.1",
+]
+
+[project.scripts]
+hrisim = "hrisim.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["gpu: needs an NVIDIA GPU"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]

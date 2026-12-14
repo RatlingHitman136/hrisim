@@ -1,0 +1,15 @@
+# Move the gripper to random poses. No zones, no human.
+schema: 1
+run:
+  name: reach
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 5
+  episode_length_s: 10
+robot:
+  type: franka_fr3
+  start_noise: 0.2
+task:
+  type: reach
+controller:
+  type: joint_pd

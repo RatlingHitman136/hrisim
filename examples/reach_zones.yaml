@@ -1,0 +1,29 @@
+# The same task with zones. The controller ignores them, so some episodes violate one.
+schema: 1
+run:
+  name: reach-zones
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 5
+  episode_length_s: 10
+robot:
+  type: franka_fr3
+  start_noise: 0.2
+task:
+  type: reach
+controller:
+  type: joint_pd
+zones:
+  items:
+    - name: workspace
+      shape: {type: box, size: [2.0, 2.0, 1.6]}
+      rule: keep_in
+      position: [0, 0, 0.7]
+    - name: machine
+      shape: {type: box, size: [0.3, 0.2, 0.5]}
+      position: [0.55, {min: 0.2, max: 0.4}, 0.25]
+      margin: 0.02
+    - name: shelf
+      shape: {type: sphere, radius: {min: 0.05, max: 0.15}}
+      position: [0.45, -0.3, 0.45]
+      active: [[0.5, 10]]

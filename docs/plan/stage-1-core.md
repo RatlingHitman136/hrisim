@@ -1,6 +1,6 @@
 # Stage 1: Core
 
-**Status: in progress.** Part of the [plan for 0.1](README.md).
+**Status: done on 2026-12-14.** Part of the [plan for 0.1](README.md).
 
 **Goal:** run the `reach` task from a config file and get result files.
 
@@ -24,7 +24,7 @@
 
 ## Automatic tests
 
-- The 13 prototype checks, moved into `tests/`.
+- The prototype checks, moved into `tests/`. Two stay in `prototype/` until their parts exist: the human's path (stage 2) and a cube resting on the floor (stage 3).
 - A config with five mistakes reports all five, each with its location.
 - Environment 3 gets the same starts whether the run has 8 or 64 environments.
 - The CSV has exactly environments × episodes rows. Extra episodes are left out and invalid ones are marked.
@@ -37,3 +37,26 @@
 ## Done when
 
 1,024 environments finish faster than real time, and at least 95% of episodes succeed with no zones.
+
+## Result
+
+| Goal | Result |
+| --- | --- |
+| Faster than real time with 1,024 environments | 3.0 times real time, with all 16 zone slots in use |
+| At least 95% success without zones | 100% of 5,120 episodes |
+| Automatic tests | All pass, with and without a GPU |
+
+Speed on the RTX 4070 Super, from `uv run python benchmarks/speed.py`:
+
+| Environments | Control step | Times real time | Memory |
+| --- | --- | --- | --- |
+| 1 | 2.9 ms | 3.4 | 0.2 GB |
+| 256 | 2.8 ms | 3.6 | 0.2 GB |
+| 1,024 | 3.4 ms | 3.0 | 0.3 GB |
+| 4,096 | 6.6 ms | 1.5 | 0.6 GB |
+
+What was learned:
+
+- **Two capsules are worth it on six links.** The largest overhang on moving links fell from 45 to 33 mm.
+- **The direction away from a zone needs care.** When a link runs through a box, two sides can be equally close, and moving away from only one gains nothing. The sides are now mixed. This matters for the safety filter in stage 2.
+- **Results are written only at the end of a run.** An interrupted run keeps nothing until checkpoints arrive in stage 5.
