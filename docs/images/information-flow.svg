@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 854" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">How information flows through the system</title>
+  <desc id="d">From the browser through the website server into a run. Inside the run the slow loop goes from evaluate to reset, observe, control and filter, then passes a command to the fast loop of joint layer, physics, zones, safety monitor and counters. Copies of the state go back to the browser, and finished episodes go to the run folder and MLflow.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="852" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="26" y="180" width="794" height="538" fill="#f6f8fa" rx="10" stroke="#57606a" stroke-width="1.5"/>
+  <text x="40" y="202" font-size="15" font-weight="600">Run</text>
+  <rect x="50" y="296" width="758" height="102" fill="#ffffff" rx="8" stroke="#d0d7de" stroke-width="1.5"/>
+  <text x="280" y="316" font-weight="600">Slow loop, 100 Hz</text>
+  <rect x="50" y="434" width="758" height="198" fill="#ffffff" rx="8" stroke="#d0d7de" stroke-width="1.5"/>
+  <text x="280" y="456" font-weight="600">Fast loop, 500 Hz</text>
+  <rect x="42" y="20" width="756" height="40" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="420" y="45" text-anchor="middle">Browser: run list, environment grid, live metrics, 3D view</text>
+  <rect x="42" y="106" width="756" height="40" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="420" y="131" text-anchor="middle">Website server</text>
+  <path d="M171 60V104" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M669 106V62" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="181" y="87" font-size="13">start, stop, open an environment, edit zones</text>
+  <text x="659" y="87" text-anchor="end" font-size="13">run list, live data, 3D view</text>
+  <rect x="62" y="214" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="107" y="232.5" text-anchor="middle">Config</text>
+  <text x="107" y="249.5" text-anchor="middle">check</text>
+  <rect x="223" y="214" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="268" y="232.5" text-anchor="middle">Change</text>
+  <text x="268" y="249.5" text-anchor="middle">queue</text>
+  <rect x="545" y="214" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="590" y="241" text-anchor="middle">Live data</text>
+  <rect x="706" y="214" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="751" y="241" text-anchor="middle">Viewer</text>
+  <path d="M107 146V212" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M268 146V212" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M590 214V148" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M751 214V148" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="116" y="168" font-size="13">config file</text>
+  <text x="277" y="168" font-size="13">edits, stop, open</text>
+  <text x="581" y="168" text-anchor="end" font-size="13">grid, totals, metrics</text>
+  <text x="742" y="168" text-anchor="end" font-size="13">3D view</text>
+  <path d="M107 258V294" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M268 258V338" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M590 296V260" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M751 296V260" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="116" y="282" font-size="13">settings</text>
+  <text x="277" y="282" font-size="13">changes</text>
+  <text x="670.5" y="282" text-anchor="middle" font-size="13">copies of the state</text>
+  <rect x="62" y="340" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="107" y="367" text-anchor="middle">Evaluate</text>
+  <rect x="223" y="340" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="268" y="367" text-anchor="middle">Reset</text>
+  <rect x="384" y="340" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="429" y="367" text-anchor="middle">Observe</text>
+  <rect x="545" y="340" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="590" y="367" text-anchor="middle">Control</text>
+  <rect x="706" y="340" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="751" y="367" text-anchor="middle">Filter</text>
+  <path d="M153 362H220" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="187.5" y="354" text-anchor="middle" font-size="13">ended</text>
+  <path d="M314 362H381" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="348.5" y="354" text-anchor="middle" font-size="13">new starts</text>
+  <path d="M475 362H542" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="509.5" y="354" text-anchor="middle" font-size="13">observation</text>
+  <path d="M636 362H703" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="670.5" y="354" text-anchor="middle" font-size="13">command</text>
+  <rect x="62" y="478" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="107" y="505" text-anchor="middle">Counters</text>
+  <rect x="223" y="478" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="268" y="496.5" text-anchor="middle">Safety</text>
+  <text x="268" y="513.5" text-anchor="middle">monitor</text>
+  <rect x="384" y="478" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="429" y="505" text-anchor="middle">Zones</text>
+  <rect x="545" y="478" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="590" y="505" text-anchor="middle">Physics</text>
+  <rect x="706" y="478" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="751" y="505" text-anchor="middle">Joint layer</text>
+  <path d="M222 500H155" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="187.5" y="492" text-anchor="middle" font-size="13">violations</text>
+  <path d="M383 500H316" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="348.5" y="492" text-anchor="middle" font-size="13">clearance</text>
+  <path d="M544 500H477" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="509.5" y="492" text-anchor="middle" font-size="13">robot pose</text>
+  <path d="M705 500H638" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="670.5" y="492" text-anchor="middle" font-size="13">torques</text>
+  <rect x="384" y="566" width="90" height="36" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="429" y="589" text-anchor="middle">Human</text>
+  <path d="M429 566V525" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="439" y="549" font-size="13">body position</text>
+  <path d="M268 522V620H751V525" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="741" y="612" text-anchor="end" font-size="13">next physics step, or brake</text>
+  <path d="M751 384V475" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <path d="M429 478V387" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <path d="M107 478V387" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="741" y="420" text-anchor="end" font-size="13">safe command</text>
+  <text x="439" y="420" font-size="13">robot, zones; human at 25 Hz</text>
+  <text x="117" y="420" font-size="13">state and episode metrics</text>
+  <rect x="62" y="660" width="90" height="44" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="107" y="687" text-anchor="middle">Results</text>
+  <path d="M62 362H38V682H60" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="46" y="651" font-size="13">finished episodes</text>
+  <rect x="42" y="750" width="330" height="40" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="207" y="775" text-anchor="middle">Run folder: CSV, JSON, checkpoints</text>
+  <rect x="468" y="750" width="330" height="40" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="633" y="775" text-anchor="middle">MLflow</text>
+  <path d="M107 704V748" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M152.0 682H633V748" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="116" y="738" font-size="13">every episode, checkpoints</text>
+  <text x="623" y="738" text-anchor="end" font-size="13">settings and metrics</text>
+  <path d="M42 770H13V126H40" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="20" y="168" font-size="13">past runs</text>
+  <path d="M20 808H820" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M60 829H92" fill="none" stroke="#2f6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="102" y="834">The loop itself</text>
+  <path d="M232 829H264" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="274" y="834">In and out</text>
+  <rect x="382" y="820" width="24" height="18" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="416" y="834">You can plug in your own</text>
+  <rect x="620" y="820" width="24" height="18" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="654" y="834">Existing software</text>
+</svg>

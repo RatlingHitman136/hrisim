@@ -1,0 +1,137 @@
+# Architecture
+
+**Status: draft.** This describes the parts inside the tool and how they work together. What users write code or files against is in the [public interfaces](interfaces/README.md). The reasons behind the choices are in the [decision log](decisions.md).
+
+## The goal
+
+You open a website, start a run, and see all of its environments at once. You open any one of them to watch it live, with its metrics next to it.
+
+![Sketch of the website: a list of runs, a grid with one tile per environment, and one open environment with a live 3D view and metrics](images/website.svg)
+
+The names and numbers in the sketch are examples.
+
+| Word | Meaning |
+| --- | --- |
+| Run | One config file being simulated. It has many environments |
+| Environment, or experiment | One robot cell in the run, with its own random starting conditions |
+| Episode | One attempt at the task. Each environment does several, one after another |
+
+## Blocks and layers
+
+![Seven layers of blocks: browser, website server, runner, slow loop, fast loop, Newton and storage. The runner, both loops and Newton form one run program](images/layers.svg)
+
+The orange blocks are where your own code goes. Reset and Evaluate call your [task](interfaces/task.md), Control and Filter run your [controller and filters](interfaces/controller.md), and [zone behaviors](interfaces/zones.md#adding-your-own-zone-behavior) move your zones.
+
+- **The server never simulates.** If a run crashes, the website stays up. If the server restarts, the run carries on and the server finds it again through its run folder.
+- **One run uses the GPU at a time** by default. Others wait in a queue.
+- **The website is optional.** A run started from the command line works without the server and still appears in the list.
+
+## How information flows
+
+![Information flow from the browser through the server into a run, around the slow and fast loops, and out to the browser, the run folder and MLflow](images/information-flow.svg)
+
+1. **In.** The config file sets up the run once. Later changes wait in the change queue until the next control step.
+2. **Around the loop.** The blue path repeats for as long as the run lasts. The fast loop goes round five times for each pass of the slow one. Zone behaviors, not drawn here, tell the zones where to go once per control step.
+3. **Out, live.** Copies of the state go to the browser. Nothing in the loop waits for them.
+4. **Out, kept.** Finished episodes go to the run folder, and settings and metrics go to MLflow. The server also reads the run folder to show runs that are over.
+
+## Inside a run
+
+A run has two loops. The slow one decides and the fast one moves. The exact order of one step is part of the [public interfaces](interfaces/README.md#one-control-step).
+
+| Section | What it does | What Newton provides |
+| --- | --- | --- |
+| Physics | Moves the robot and objects, reports unstable environments | Solver, robot import, contact overflow flags* |
+| Joint layer | Turns commands into torques, adds gravity compensation, brakes when the monitor says so | Joint drives, gravity torques* |
+| Human | Calculates the motion of the eight body capsules | Nothing |
+| Zones | Measures clearance for every link and zone | Some distance functions |
+| Safety monitor | Detects violations, then logs, stops or resets | Nothing |
+| Counters | Add up the metrics of each episode on the GPU | Nothing |
+| Reset | Draws new starts and checks that they are fair | Reset per environment |
+| Observe | Builds the observation groups that were asked for | Jacobian, mass matrix, gravity* |
+| Control and filter | Run your controller and filters, or the built-in ones | Inverse kinematics, operational-space control* |
+| Evaluate | Asks the task for success or failure, closes episodes | Nothing |
+| Zone behaviors | Move zones that follow a path of their own, such as a conveyor | Nothing |
+| Runner | Checks the config, holds the change queue, writes results and checkpoints, sends live data | Nothing |
+| Viewer | Draws the open environment in 3D | Browser viewer with drag handles |
+
+\* At least partly experimental in Newton 1.9, so it may change between releases.
+
+### Rules
+
+- **The fast loop never waits for the CPU.** Its steps between two decisions can then be recorded once and replayed as a single GPU call.
+- **Every value has one owner.** All sections can read the shared state on the GPU, but only one may write each value.
+- **Changes from outside wait in a queue.** Zone edits, stop requests and opening another environment take effect at the start of the next control step.
+- **Newton stays inside.** Sections may use Newton, Warp or MuJoCo types between themselves, but never pass them to user code.
+
+### Clocks
+
+| Clock | Default | What it sets |
+| --- | --- | --- |
+| Physics | 500 Hz | Motion, joint torques, clearance, violations |
+| Controller | 100 Hz | How often a new command is chosen |
+| Human sensing | 25 Hz | How often the controller gets a fresh view of the human |
+
+A robot knows its own joints at once, but a camera sees a person only a few dozen times per second. Between two sensing updates the controller therefore works with the last seen human and the current robot. This takes one extra clearance calculation per control step. The safety monitor and the metrics always use the true human.
+
+### Reset
+
+- Newton leaves link positions out of date after a reset until the next physics step. They are recalculated straight away, otherwise the first clearances of an episode would be wrong.
+- An environment with an unfair start is held still and draws again at the next control step. Its episode clock and metrics start only once the start is fair. Looping until every start is fair would make the GPU wait for the CPU.
+
+### The human
+
+The human section calculates the motion and copies it into the Newton model as bodies that follow a given path, with collisions off. The viewer, and later the cameras, can then see them. Contact can be turned on later without moving the human elsewhere. When body height is random, the capsule sizes in the model have to be updated at each reset.
+
+## Live data
+
+| What you see | Updated | How it works |
+| --- | --- | --- |
+| Run list | When something changes | From the run folders and the running program |
+| Totals of the run | About once per second | Episodes done, success rate and violation rate, with their uncertainty |
+| Environment grid | About once per second | A few numbers per environment, about 25 KB for 1,024 of them |
+| Metrics of the open environment | About 20 times per second | Clearance, distance to the human, robot speed, distance to the goal |
+| 3D view of the open environment | About 20 times per second | Newton's browser viewer, placed inside the page |
+
+- **Tile colors** show either what is happening now or the result of the last episode. *Now* is running, violated in this episode, or finished with all episodes. *Result* is success, failure, violation, timeout or invalid.
+- **Short violations still show up.** A violation can last a single physics step of 2 ms. Each live value is therefore the worst one since the previous update, not the latest one.
+- **Watching should not slow the simulation.** The [first test](first-test.md#checks) does not meet this yet, because it draws between two control steps. The run sends copies. If the browser cannot keep up, updates are skipped. Nothing is sent when nobody is watching.
+- **Watching never changes the results.** The viewer gets its own copy of the open environment, so its pause, step and reset buttons and its option to pull on bodies have no effect. Zone editing remains, and [marks the results as edited](interfaces/zones.md#changing-zones-during-a-run).
+- **The view runs at simulation speed,** which can be faster or slower than real time. The recorded environment can be replayed at normal speed.
+- **A run has one viewer,** so two people watching the same run see the same environment.
+
+## Starting, stopping and resuming
+
+| State | Meaning |
+| --- | --- |
+| Queued | Waiting for the GPU |
+| Running | Being simulated |
+| Stopped | Ended by you, can be resumed |
+| Finished | All episodes are done |
+| Failed | Ended by an error, can be resumed from the last checkpoint |
+
+Runs started from the website can only use controllers and tasks [registered on the server](interfaces/run-config.md#security).
+
+Stopping finishes the current control step and saves a checkpoint. A checkpoint holds the finished episodes, the counters and any zone edits. Episodes that were still going start again from their beginning with the same starting conditions, so controllers need no code for saving or loading.
+
+## Results
+
+Every run writes its own folder. These files are the official result.
+
+| File | Content |
+| --- | --- |
+| `episodes.csv` | One row per episode |
+| `summary.json` | Metrics of the whole run, with their uncertainty |
+| `config.yaml`, `config.resolved.yaml` | The config as written, and with every default filled in |
+
+Every run is also logged to [MLflow](https://mlflow.org), for searching and comparing runs. If MLflow fails, the run continues. MLflow uses the word "experiment" for a group of runs, while here it means one environment.
+
+## Access
+
+The server listens only on the machine it runs on, unless configured otherwise. When it is reachable from a network, it requires a token. Newton's viewer has no login of its own, so it listens only on its own machine, and from a network it is reached through the server. The [first test](first-test.md) showed that passing it through works.
+
+## Open decisions
+
+| Question | Proposal |
+| --- | --- |
+| Can several runs be grouped, for example to compare controllers? | Not in 0.1. Compare them in MLflow |

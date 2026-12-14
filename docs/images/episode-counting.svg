@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 320" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">Which episodes are counted</title>
+  <desc id="d">Four environments that each complete three episodes of different length. Environments that finish early keep simulating, but the extra episodes are not counted. One invalid episode is reported separately and not repeated.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="318" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <defs><pattern id="h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#ffffff"/><path d="M0 0V8" stroke="#57606a" stroke-width="3"/></pattern></defs>
+  <text x="138" y="34" font-weight="600">Example with episodes_per_env: 3</text>
+  <text x="778" y="34" text-anchor="end" font-weight="600">Run ends</text>
+  <text x="124" y="76" text-anchor="end">Environment 0</text>
+  <rect x="139" y="56" width="88" height="30" fill="#2f6db5" rx="4"/>
+  <text x="183" y="76" text-anchor="middle" fill="#ffffff" font-weight="600">1</text>
+  <rect x="229" y="56" width="148" height="30" fill="#2f6db5" rx="4"/>
+  <text x="303" y="76" text-anchor="middle" fill="#ffffff" font-weight="600">2</text>
+  <rect x="379" y="56" width="108" height="30" fill="#2f6db5" rx="4"/>
+  <text x="433" y="76" text-anchor="middle" fill="#ffffff" font-weight="600">3</text>
+  <rect x="489" y="56" width="118" height="30" fill="#e4e8ec" rx="4"/>
+  <rect x="609" y="56" width="78" height="30" fill="#e4e8ec" rx="4"/>
+  <rect x="689" y="56" width="88" height="30" fill="#e4e8ec" rx="4"/>
+  <text x="124" y="120" text-anchor="end">Environment 1</text>
+  <rect x="139" y="100" width="198" height="30" fill="#2f6db5" rx="4"/>
+  <text x="238" y="120" text-anchor="middle" fill="#ffffff" font-weight="600">1</text>
+  <rect x="339" y="100" width="168" height="30" fill="#2f6db5" rx="4"/>
+  <text x="423" y="120" text-anchor="middle" fill="#ffffff" font-weight="600">2</text>
+  <rect x="509" y="100" width="188" height="30" fill="#2f6db5" rx="4"/>
+  <text x="603" y="120" text-anchor="middle" fill="#ffffff" font-weight="600">3</text>
+  <rect x="699" y="100" width="78" height="30" fill="#e4e8ec" rx="4"/>
+  <text x="124" y="164" text-anchor="end">Environment 2</text>
+  <rect x="139" y="144" width="128" height="30" fill="#2f6db5" rx="4"/>
+  <text x="203" y="164" text-anchor="middle" fill="#ffffff" font-weight="600">1</text>
+  <rect x="269" y="144" width="98" height="30" fill="url(#h)" rx="4" stroke="#57606a"/>
+  <rect x="307" y="149" width="22" height="20" fill="#ffffff" rx="4"/>
+  <text x="318" y="164" text-anchor="middle" font-weight="600">2</text>
+  <rect x="369" y="144" width="238" height="30" fill="#2f6db5" rx="4"/>
+  <text x="488" y="164" text-anchor="middle" fill="#ffffff" font-weight="600">3</text>
+  <rect x="609" y="144" width="108" height="30" fill="#e4e8ec" rx="4"/>
+  <rect x="719" y="144" width="58" height="30" fill="#e4e8ec" rx="4"/>
+  <text x="124" y="208" text-anchor="end">Environment 3</text>
+  <rect x="139" y="188" width="228" height="30" fill="#2f6db5" rx="4"/>
+  <text x="253" y="208" text-anchor="middle" fill="#ffffff" font-weight="600">1</text>
+  <rect x="369" y="188" width="188" height="30" fill="#2f6db5" rx="4"/>
+  <text x="463" y="208" text-anchor="middle" fill="#ffffff" font-weight="600">2</text>
+  <rect x="559" y="188" width="218" height="30" fill="#2f6db5" rx="4"/>
+  <text x="668" y="208" text-anchor="middle" fill="#ffffff" font-weight="600">3</text>
+  <path d="M781 44V232" fill="none" stroke="#1f2328" stroke-width="2"/>
+  <path d="M138 240H778" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="138" y="260" fill="#57606a">Simulated time</text>
+  <path d="M20 276H820" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="60" y="289" width="22" height="16" fill="#2f6db5" rx="3"/>
+  <text x="90" y="302">Counted</text>
+  <rect x="190" y="289" width="22" height="16" fill="url(#h)" rx="3" stroke="#57606a"/>
+  <text x="220" y="302">Invalid: reported separately, not repeated</text>
+  <rect x="540" y="289" width="22" height="16" fill="#e4e8ec" rx="3"/>
+  <text x="570" y="302">Extra: simulated, not counted</text>
+</svg>

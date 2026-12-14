@@ -1,0 +1,153 @@
+# Run config
+
+**Status: draft.** Shared conventions are in the [interfaces overview](README.md).
+
+A run is described by one YAML file. The file, the package version and the GPU model should be enough for someone else to repeat the run and get statistically matching metrics.
+
+## Sections
+
+| Section | Describes | Required |
+| --- | --- | --- |
+| `schema` | Version of the config format, currently 1 | Yes |
+| `run` | Name, seed, number of environments, how many episodes | Yes |
+| `robot` | Which arm and its starting pose | Yes |
+| `task` | What the robot has to do | Yes |
+| `controller` | Which controller, its rate and parameters | Yes |
+| `filters` | Safety filters applied after the controller, in order | No, none by default |
+| `zones` | Restriction zones | No, none by default |
+| `human` | The simulated human | No, no human by default |
+| `monitor` | What happens on a violation | No, log only by default |
+| `physics` | Physics rate and solver limits | No |
+| `output` | Where results go, what is recorded, checkpoint interval | No |
+
+## Fields
+
+All defaults are starting points to confirm with the first benchmark.
+
+### `run`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `name` | Label used in the run folder and on the website | Required |
+| `seed` | Starting point for all random draws | Required |
+| `num_envs` | Environments simulated in parallel | 1024 |
+| `episodes_per_env` | Episodes each environment completes | Required |
+| `episode_length_s` | Time limit of one episode | Required |
+| `target_precision` | Optional: keep adding rounds until a chosen metric is precise enough | Off |
+
+**Why episodes are counted per environment.** Stopping after the first 10,000 finished episodes would favor short ones, meaning quick successes and early failures. Giving every environment the same number of episodes avoids that bias.
+
+An environment that completes its episodes early keeps simulating until the others are done, but its extra episodes are not counted. Invalid episodes are not repeated.
+
+![Four environments that each complete three episodes: extra episodes in the faster environments are not counted, and an invalid episode is not repeated](../images/episode-counting.svg)
+
+**`target_precision`** names a metric, the half-width its 95% confidence interval must reach, and a maximum number of rounds. One round is one more episode in every environment. Stopping as soon as the interval looks narrow makes it slightly optimistic, so the results record that this rule was used.
+
+**Seeds.** The starting conditions of environment *i* in episode *k* depend only on the seed, *i* and *k*. Adding environments therefore does not change the conditions of the existing ones.
+
+### `robot`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `type` | Robot name, for example `franka_fr3` | Required |
+| `start_joints` | Joint positions at reset | The robot's own home pose |
+| `start_noise` | Random offset added to each joint at reset | 0 |
+
+### `task` and `controller`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `task.type`, `controller.type` | A built-in name, or the import path of your own class | Required |
+| `task.params`, `controller.params` | Settings defined by that task or controller | Its own defaults |
+| `controller.rate_hz` | How often the controller runs | 100 |
+
+### `filters`
+
+A list. Each entry has a `type` and `params`, like a controller. The order in the list is the order in which they run.
+
+### `zones`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `capacity` | Zone slots reserved per environment, including room for zones added while running | 16 |
+| `items` | List of zones, described in [zones.md](zones.md) | Empty |
+
+### `human`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `type` | `scripted`; motion capture is planned | Required if the section is present |
+| `motion` | `reach` (reach toward a point) or `walk_in` (walk into the cell) | Required |
+| `height` | Body height, which scales all links | 1.75 |
+| `speed` | Hand speed for `reach`, walking speed for `walk_in` | Required |
+| `start_delay_s` | Wait before the motion begins | 0 |
+| `target` | Point the human moves toward | Chosen by the motion |
+| `sensing_rate_hz` | How often controllers get a fresh view of the human and the zones attached to them | 25 |
+
+### `monitor`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `mode` | `log`, `stop` (protective stop) or `reset` (end the episode) | `log` |
+| `reaction_time_s` | Delay between a violation and the start of braking | 0.1 |
+| `joint_deceleration` | Braking rate of each joint in stop mode | Set per robot |
+| `near_distance` | Distance to the human below which robot speed is recorded | 0.5 |
+
+In `stop` mode the robot brakes, then stays still until no zone is violated, and then the controller resumes. If the robot has stopped inside a zone that does not move, it stays there until the episode times out.
+
+![Joint speed in stop mode: the robot keeps moving for the reaction time, brakes, stands still until no zone is violated, then moves again](../images/monitor-stop.svg)
+
+### `physics`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `rate_hz` | Physics steps per second | 500 |
+| `solver` | Contact limits and other solver settings | Chosen per robot and task |
+
+Everything under `solver` is *experimental*. These settings belong to the physics engine and may change when it does.
+
+### `output`
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `folder` | Where run folders are created | `runs` |
+| `record_env` | Index of the environment saved for replay, or none | 0 |
+| `checkpoint_minutes` | Time between checkpoints | 10 |
+
+A resumed run keeps its finished episodes. Those that were still going start again from their beginning, with the same starting conditions.
+
+## Random values
+
+Any numeric setting of the human, the task or a zone accepts either a fixed value or a uniform range. A range is drawn again for each environment at each reset. `human.sensing_rate_hz` is the exception and must be a fixed value.
+
+## Checks before a run starts
+
+The whole file is checked before any GPU memory is used, and all problems are reported together, each with its location in the file.
+
+- Unknown keys are errors, so a typo cannot silently fall back to a default.
+- The physics rate must be a whole multiple of the controller rate, and the controller rate a whole multiple of the human sensing rate.
+- Each filter must accept the kind of command that reaches it.
+- The controller, filters and task must only ask for observation groups that this run provides.
+- Link, human link and object names used by zones must exist.
+- The number of zones must fit in `zones.capacity`.
+
+## What is stored with the results
+
+The results are one CSV file with a row per episode and one JSON file with the metrics of the whole run. Every run is also logged to MLflow.
+
+The run folder keeps the original config file and a resolved copy. The resolved copy has every default filled in, plus the package version, physics engine version, GPU model and driver.
+
+## Old files
+
+Within one major version, older files keep loading. If a later major version cannot convert a field automatically, loading stops with a message that names the field and what replaced it.
+
+## Security
+
+An import path in `type` runs code from that location. That is fine for a file on your own machine. Runs started through the HTTP API may only use names registered on the server, never import paths.
+
+## Open decisions
+
+| Question | Proposal |
+| --- | --- |
+| Can one file describe a sweep over several values? | Not in 0.1. Start one run per file and add sweeps later |
+| Can a file include another file? | No. One self-contained file is easier to share and repeat |

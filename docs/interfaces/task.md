@@ -1,0 +1,100 @@
+# Task
+
+**Status: draft.** Shared conventions and shape letters are in the [interfaces overview](README.md).
+
+A task defines what the robot should achieve: the objects in the scene, the goal, and what counts as success or failure. It knows nothing about the controller, and it does not handle zones, timeouts or unstable physics.
+
+## What a task provides
+
+| Part | Required | Purpose |
+| --- | --- | --- |
+| Parameters | No | Its settings, with defaults. They fill `task.params` in the config and are checked before the run |
+| `objects` | No | Lists the objects the scene needs: name, shape, size, mass, friction, and whether each is fixed or movable |
+| `reset` | Yes | Chooses a new goal and places objects in the environments that start a new episode |
+| `goal` | Yes | Returns the final goal for the `task` group of the observation |
+| `target` | No | Returns the next end-effector pose and gripper opening. By default this is the goal itself, with the gripper unchanged |
+| `status` | Yes | Says which environments have succeeded and which have failed |
+| `reward` | No | A number per environment for training. Zero by default |
+| `extra_observations` | No | Named values of its own to add to the `task` group |
+| `extra_metrics` | No | Named per-episode values of its own to report |
+
+## Order of calls
+
+This is the life of one environment. Orange outlines mark the parts where your task is called.
+
+```mermaid
+flowchart LR
+    reset["Reset<br>new goal and objects"] --> check["Fair-start<br>check"]
+    check -- "unfair, draw again" --> reset
+    check -- fair --> running["Running<br>goal, target, status<br>each control step"]
+    running --> ended["Episode ends<br>metrics are saved"]
+    ended -- next episode --> reset
+
+    classDef yours stroke:#d9822b,stroke-width:3px
+    class reset,running yours
+```
+
+1. `objects` is called once, before the scene is built. It can only use the task's parameters.
+2. The task then receives its context: number of environments, device, control period, robot description, and a way to place objects.
+3. `reset` is called once per control step. Its values are true for all environments at the start, then only for those whose episode has just ended.
+4. `goal`, `target`, `status` and `reward` are called once per control step.
+
+## Reset
+
+`reset` receives one true-or-false value per environment, true for those to restart, and a source of random numbers. All randomness must come from that source. It gives each environment and episode its own independent stream, which is what lets a run grow to more environments without changing the [starting conditions](run-config.md#run) of the existing ones.
+
+**Fair starts.** An episode that begins in an impossible state says nothing about the controller. After each reset the simulator checks that:
+
+- the robot does not start in violation of any zone,
+- the robot and the human do not start in contact,
+- neither the goal nor a movable object is inside a keep-out zone that stands still and is always active.
+
+An environment that fails the check is reset again with a new draw at the next control step. Until then it is held still, and its episode clock and metrics do not start. After 100 failed draws, the run stops with an error that names the check that failed and the zone or range involved. The results include how many draws were rejected, because rejecting many changes the mix of conditions being tested.
+
+Goals blocked by a moving zone are allowed. Waiting for the human to leave is part of the problem.
+
+## Guidance for simple controllers
+
+A simple controller can move to a pose, but it cannot work out that an object must be approached, grasped, lifted and placed. Without help, the example controllers could only run `reach`.
+
+The task therefore also gives a **target**: the next end-effector pose and gripper opening. For `reach` it equals the goal. For `pick_and_place` it steps through above the object, down, close, lift, above the goal, down and open. It moves on when the robot has reached the current step, not after a fixed time.
+
+![The seven target steps of pick_and_place, from above the object to opening the gripper at the goal, with the gripper value at each step](../images/task-target.svg)
+
+The target plays no part in judging success.
+
+## Success and failure
+
+`status` returns two true-or-false values per environment: succeeded and failed. Both false means the episode continues.
+
+- The episode ends as soon as either is true.
+- If success has to be held for a while, such as staying at the goal for half a second, the task tracks that time itself and clears it in `reset`.
+- Zone violations are not a task failure. They are measured separately, so a run can show that a controller succeeded and also entered a zone.
+- Timeouts and unstable physics are handled by the simulator. See [how an episode ends](README.md#how-an-episode-ends).
+
+## Reward
+
+The reward exists for people who want to train policies. It is never used in the reported metrics, so changing it cannot change a result. A task without a reward works everywhere except training.
+
+## Tasks that ship with the tool
+
+| Name | Goal | Success | Failure |
+| --- | --- | --- | --- |
+| `reach` | Move the end effector to a random pose | Within a position tolerance, and an orientation tolerance if enabled, for a set time | None |
+| `pick_and_place` | Move an object to a random place on the table | Object within tolerance, released and at rest | Object falls off the table |
+| `handover_approach` | *Planned:* bring an object near a human hand and wait | To be defined | To be defined |
+
+**Reaching with a human nearby is not a separate task.** It is `reach` with a human and zones added in the config. Any task can be combined with any human motion and any zones in the same way.
+
+## Rules
+
+- A task must treat all environments independently. Nothing in one may depend on another.
+- `status` and `reward` must not change the scene.
+- A task must not read which controller is running.
+
+## Open decisions
+
+| Question | Proposal |
+| --- | --- |
+| Can a goal change during an episode? | Yes. The task returns the current goal at each step, so it may move |
+| Can different environments use different tasks in one run? | No. One task per run keeps the metrics meaningful |

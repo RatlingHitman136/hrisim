@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 326" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">What the safety monitor does in stop mode</title>
+  <desc id="d">Joint speed over time. After a violation the robot keeps moving for the reaction time, then brakes to zero, stands still until no zone is violated, and then the controller resumes.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="324" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="84" y="34" font-weight="600">Joint speed</text>
+  <rect x="200" y="50" width="445" height="28" fill="#f6c9c4" rx="4"/>
+  <text x="422.5" y="69" text-anchor="middle">A zone is violated</text>
+  <path d="M200 78V278" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M335 78V278" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M495 78V278" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M645 78V278" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M84 216H806" fill="none" stroke="#57606a" stroke-width="1"/>
+  <text x="74" y="221" text-anchor="end" fill="#57606a">0</text>
+  <path d="M84 104H335L495 216H645L715 104H806" fill="none" stroke="#2f6db5" stroke-width="3" stroke-linejoin="round"/>
+  <text x="142" y="246" text-anchor="middle" font-weight="600">Moving</text>
+  <text x="142" y="267" text-anchor="middle" fill="#57606a">Controller</text>
+  <text x="267.5" y="246" text-anchor="middle" font-weight="600">Reacting</text>
+  <text x="267.5" y="267" text-anchor="middle" fill="#57606a" font-family="ui-monospace, Consolas, monospace" font-size="13">reaction_time_s</text>
+  <text x="415" y="246" text-anchor="middle" font-weight="600">Braking</text>
+  <text x="415" y="267" text-anchor="middle" fill="#57606a" font-family="ui-monospace, Consolas, monospace" font-size="13">joint_deceleration</text>
+  <text x="570" y="246" text-anchor="middle" font-weight="600">Standing still</text>
+  <text x="570" y="267" text-anchor="middle" fill="#57606a">Until no violation</text>
+  <text x="725.5" y="246" text-anchor="middle" font-weight="600">Moving again</text>
+  <text x="725.5" y="267" text-anchor="middle" fill="#57606a">Controller</text>
+  <path d="M84 290H806" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="806" y="310" text-anchor="end" fill="#57606a">Time (not to scale)</text>
+</svg>

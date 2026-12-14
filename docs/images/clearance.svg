@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 330" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How clearance is measured</title>
+  <desc id="d">Three cases. Keep-out with the link outside the margin: clearance is positive. Keep-out with the link past the margin: clearance is negative. Keep-in with the link inside: clearance is positive.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="328" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <g stroke="#d0d7de"><path d="M280 20V268"/><path d="M560 20V268"/></g>
+
+  <g font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">
+    <text x="140" y="36">Keep out: allowed</text>
+    <text x="420" y="36">Keep out: violated</text>
+    <text x="700" y="36">Keep in: allowed</text>
+  </g>
+
+  <!-- keep out, allowed -->
+  <rect x="24" y="84" width="80" height="120" fill="#f6c9c4" stroke="#b3382c" stroke-width="2"/>
+  <path d="M140 64V224" stroke="#b3382c" stroke-width="2" stroke-dasharray="6 5"/>
+  <rect x="200" y="84" width="44" height="120" rx="22" fill="#cfe0f5" stroke="#2f6db5" stroke-width="2"/>
+  <path d="M142 144H198" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+
+  <!-- keep out, violated -->
+  <rect x="304" y="84" width="80" height="120" fill="#f6c9c4" stroke="#b3382c" stroke-width="2"/>
+  <rect x="392" y="84" width="44" height="120" rx="22" fill="#cfe0f5" stroke="#2f6db5" stroke-width="2"/>
+  <path d="M420 64V224" stroke="#b3382c" stroke-width="2" stroke-dasharray="6 5"/>
+  <path d="M393 144H419" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+
+  <!-- keep in, allowed -->
+  <rect x="584" y="54" width="232" height="180" fill="#d8eedb" stroke="#2c7a3d" stroke-width="2"/>
+  <rect x="608" y="78" width="184" height="132" fill="none" stroke="#2c7a3d" stroke-width="2" stroke-dasharray="6 5"/>
+  <rect x="638" y="118" width="104" height="52" rx="26" fill="#cfe0f5" stroke="#2f6db5" stroke-width="2"/>
+  <path d="M609 144H637" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+
+  <g font-size="14" fill="#1f2328" text-anchor="middle">
+    <text x="140" y="256">Clearance is positive</text>
+    <text x="420" y="256">Clearance is negative</text>
+    <text x="700" y="256">Clearance is positive</text>
+  </g>
+
+  <path d="M20 272H820" stroke="#d0d7de"/>
+  <g font-size="13" fill="#1f2328">
+    <rect x="36" y="290" width="12" height="20" rx="6" fill="#cfe0f5" stroke="#2f6db5" stroke-width="2"/><text x="58" y="305">Robot link</text>
+    <rect x="160" y="292" width="18" height="16" fill="#f6c9c4" stroke="#b3382c" stroke-width="2"/><text x="188" y="305">Keep-out zone</text>
+    <rect x="312" y="292" width="18" height="16" fill="#d8eedb" stroke="#2c7a3d" stroke-width="2"/><text x="340" y="305">Keep-in zone</text>
+    <path d="M456 300H484" stroke="#57606a" stroke-width="2" stroke-dasharray="6 5"/><text x="494" y="305">Edge of the margin</text>
+    <path d="M652 300H684" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/><text x="694" y="305">Clearance</text>
+  </g>
+</svg>

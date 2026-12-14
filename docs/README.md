@@ -1,0 +1,18 @@
+# Documentation
+
+For a general description of the project, see the [main README](../README.md).
+
+| Document | What it covers | Status |
+| --- | --- | --- |
+| [Architecture](architecture.md) | All blocks and layers, the information flow, the website, live data, results | Draft |
+| [Plan for 0.1](plan/README.md) | The five stages: what is built, how it is tested, when it is done | In progress |
+| [First test](first-test.md) | Speed, checks and lessons from the prototype | Done |
+| [Public interfaces](interfaces/README.md) | What is public, shared conventions, the order of one control step, stability rules | Draft |
+| [Run config](interfaces/run-config.md) | The file that describes a run | Draft |
+| [Observation](interfaces/observation.md) | What controllers, filters and tasks can read | Draft |
+| [Controller](interfaces/controller.md) | Controllers and the safety filters that run after them | Draft |
+| [Zones](interfaces/zones.md) | Restriction zones: definition, measurements, live editing | Draft |
+| [Task](interfaces/task.md) | Goals, success and failure, objects, rewards | Draft |
+| [Design decisions](decisions.md) | What was decided and why | Kept up to date |
+
+Still to be written: metrics format, HTTP API, robot description, human motion sources, camera sensor.

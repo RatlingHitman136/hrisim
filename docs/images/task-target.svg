@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 414" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">Target and goal in pick_and_place</title>
+  <desc id="d">The target moves through seven steps: above the object, down, close the gripper, lift, above the goal, down, open the gripper. The goal is where the object should end up. The target gripper value is 1 for steps 1, 2 and 7 and 0 for steps 3 to 6.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="412" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="84" y="226" width="692" height="6" fill="#57606a" rx="3"/>
+  <rect x="160" y="182" width="100" height="44" fill="#e4e8ec" stroke="#57606a" stroke-width="2"/>
+  <text x="210" y="252" text-anchor="middle" font-weight="600">Object</text>
+  <rect x="580" y="182" width="100" height="44" fill="#ffffff" stroke="#1f2328" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="630" y="252" text-anchor="middle" font-weight="600">Goal</text>
+  <path d="M190 73V189" fill="none" stroke="#2f6db5" stroke-width="2.5" marker-end="url(#b)"/>
+  <path d="M230 191V73" fill="none" stroke="#2f6db5" stroke-width="2.5" marker-end="url(#b)"/>
+  <path d="M243 60H597" fill="none" stroke="#2f6db5" stroke-width="2.5" marker-end="url(#b)"/>
+  <path d="M610 73V189" fill="none" stroke="#2f6db5" stroke-width="2.5" marker-end="url(#b)"/>
+  <circle cx="190" cy="60" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="190" y="65" text-anchor="middle" fill="#ffffff" font-weight="600">1</text>
+  <text x="170" y="65" text-anchor="end">Above the object</text>
+  <circle cx="190" cy="204" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="190" y="209" text-anchor="middle" fill="#ffffff" font-weight="600">2</text>
+  <text x="148" y="209" text-anchor="end">Down</text>
+  <circle cx="230" cy="204" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="230" y="209" text-anchor="middle" fill="#ffffff" font-weight="600">3</text>
+  <text x="272" y="209">Close the gripper</text>
+  <circle cx="230" cy="60" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="230" y="65" text-anchor="middle" fill="#ffffff" font-weight="600">4</text>
+  <circle cx="610" cy="60" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="610" y="65" text-anchor="middle" fill="#ffffff" font-weight="600">5</text>
+  <text x="630" y="65">Above the goal</text>
+  <circle cx="610" cy="204" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="610" y="209" text-anchor="middle" fill="#ffffff" font-weight="600">6</text>
+  <text x="568" y="209" text-anchor="end">Down</text>
+  <circle cx="650" cy="204" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="650" y="209" text-anchor="middle" fill="#ffffff" font-weight="600">7</text>
+  <text x="692" y="209">Open the gripper</text>
+  <text x="230" y="38" text-anchor="middle">Lift</text>
+  <text x="84" y="290" font-weight="600">target_gripper at each step</text>
+  <path d="M160 314H776" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <text x="148" y="319" text-anchor="end" fill="#57606a">1 open</text>
+  <path d="M160 364H776" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <text x="148" y="369" text-anchor="end" fill="#57606a">0 closed</text>
+  <path d="M160 314H336V364H688V314H776" fill="none" stroke="#2f6db5" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="204" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="204" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">1</text>
+  <circle cx="292" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="292" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">2</text>
+  <circle cx="380" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="380" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">3</text>
+  <circle cx="468" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="468" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">4</text>
+  <circle cx="556" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="556" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">5</text>
+  <circle cx="644" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="644" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">6</text>
+  <circle cx="732" cy="390" r="12" fill="#2f6db5" stroke="#ffffff" stroke-width="2"/>
+  <text x="732" y="395" text-anchor="middle" fill="#ffffff" font-weight="600">7</text>
+</svg>

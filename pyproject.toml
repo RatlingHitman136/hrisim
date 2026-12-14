@@ -1,0 +1,12 @@
+[project]
+name = "hrisim"
+version = "0.1.0"
+description = "GPU-parallel simulator for robot arms around restriction zones"
+requires-python = ">=3.12"
+dependencies = [
+    "gitpython>=3.2.1",
+    "newton[importers,sim]==1.9.0",
+    "torch>=2.15.0",
+    "viser>=1.1.1",
+    "websockets>=16.1.1",
+]

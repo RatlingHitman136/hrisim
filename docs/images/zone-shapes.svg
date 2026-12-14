@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 280" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">Zone shapes and their dimensions</title>
+  <desc id="d">Sphere: radius. Capsule: radius, and length between the centers of the two end caps. Box: full side lengths in x, y and z. Half-space: no dimensions, it fills the side below its local x-y plane.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="278" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <path d="M210 20V266" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M420 20V266" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M630 20V266" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <text x="105" y="36" text-anchor="middle" font-size="15" font-weight="600">Sphere</text>
+  <text x="105" y="240" text-anchor="middle" fill="#57606a">Centered on</text>
+  <text x="105" y="258" text-anchor="middle" fill="#57606a">its position</text>
+  <text x="315" y="36" text-anchor="middle" font-size="15" font-weight="600">Capsule</text>
+  <text x="315" y="240" text-anchor="middle" fill="#57606a">Length is along z,</text>
+  <text x="315" y="258" text-anchor="middle" fill="#57606a">between the cap centers</text>
+  <text x="525" y="36" text-anchor="middle" font-size="15" font-weight="600">Box</text>
+  <text x="525" y="240" text-anchor="middle" fill="#57606a">Full side lengths,</text>
+  <text x="525" y="258" text-anchor="middle" fill="#57606a">not half lengths</text>
+  <text x="735" y="36" text-anchor="middle" font-size="15" font-weight="600">Half-space</text>
+  <text x="735" y="240" text-anchor="middle" fill="#57606a">No dimensions, fills</text>
+  <text x="735" y="258" text-anchor="middle" fill="#57606a">everything below</text>
+  <circle cx="105" cy="132" r="60" fill="#f6c9c4" stroke="#b3382c" stroke-width="2"/>
+  <circle cx="105" cy="132" r="3" fill="#1f2328"/>
+  <path d="M105 132H164" fill="none" stroke="#1f2328" stroke-width="2" marker-end="url(#a)"/>
+  <text x="133" y="124" text-anchor="middle">Radius</text>
+  <rect x="278" y="64" width="68" height="136" fill="#f6c9c4" rx="34" stroke="#b3382c" stroke-width="2"/>
+  <circle cx="312" cy="98" r="3" fill="#1f2328"/>
+  <circle cx="312" cy="166" r="3" fill="#1f2328"/>
+  <path d="M312 98H364M312 166H364" fill="none" stroke="#57606a" stroke-width="1"/>
+  <path d="M359 99V165" fill="none" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="367" y="137">Length</text>
+  <path d="M312 166H279" fill="none" stroke="#1f2328" stroke-width="2" marker-end="url(#a)"/>
+  <text x="272" y="171" text-anchor="end">Radius</text>
+  <path d="M462 100L496 68H592V148L558 180H462Z" fill="#f6c9c4" stroke="#b3382c" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M462 100H558V180M558 100L592 68" fill="none" stroke="#b3382c" stroke-width="2"/>
+  <path d="M463 192H557" fill="none" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="510" y="210" text-anchor="middle">x</text>
+  <path d="M568 187L600 157" fill="none" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="594" y="186">y</text>
+  <path d="M450 101V179" fill="none" stroke="#1f2328" stroke-width="2" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text x="440" y="145" text-anchor="end">z</text>
+  <rect x="650" y="140" width="170" height="62" fill="#f6c9c4"/>
+  <path d="M650 140H820" fill="none" stroke="#b3382c" stroke-width="2"/>
+  <path d="M735 140V72" fill="none" stroke="#1f2328" stroke-width="2" marker-end="url(#a)"/>
+  <text x="744" y="84">z</text>
+  <text x="650" y="130">x-y plane</text>
+</svg>

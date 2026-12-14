@@ -1,0 +1,116 @@
+# Controller and safety filter
+
+**Status: draft.** Shared conventions are in the [interfaces overview](README.md). Everything a controller can read is in [observation.md](observation.md).
+
+A controller turns one observation into one command for every environment. A safety filter takes that command and returns a safer one. They are separate so any suitable controller can run with or without a filter by changing only the config.
+
+## What a controller provides
+
+| Part | Required | Purpose |
+| --- | --- | --- |
+| Command mode | Yes | Which kind of command it returns |
+| Observation groups | Yes | Which groups it needs |
+| Parameters | No | Its settings, with defaults. They fill `controller.params` in the config and are checked before the run |
+| `act` | Yes | Takes the observation, returns the command |
+| `reset` | No | Takes one true-or-false value per environment, true for those starting a new episode, so memory such as integrators can be cleared |
+
+## What it receives when created
+
+- Number of environments, device and time between control steps
+- Robot description: joint names, limits on position, velocity and torque, and link names and sizes
+- Its own parameters, already checked
+
+## Command modes
+
+Every command ends up as joint torques, but by a different route. Only joint torque commands bypass the safety filter.
+
+```mermaid
+flowchart LR
+    subgraph command["Your controller returns one of these"]
+        pose["End-effector pose"]
+        position["Joint position"]
+        velocity["Joint velocity"]
+        torque["Joint torque"]
+    end
+    pose --> ik["Inverse kinematics"]
+    ik --> filter["CBF filter<br>(optional)"]
+    position --> filter
+    velocity --> filter
+    filter --> joint["Joint layer with<br>gravity compensation"]
+    joint --> robot["Robot"]
+    torque --> gravity["Gravity compensation"]
+    gravity --> robot
+
+    style command fill:none,stroke:#888888
+    classDef yours stroke:#d9822b,stroke-width:3px
+    class pose,position,velocity,torque yours
+```
+
+| Mode | Shape | What happens next | Can be filtered by the CBF filter |
+| --- | --- | --- | --- |
+| Joint position | N × J | The joint layer drives each joint to the target | Yes |
+| Joint velocity | N × J | The joint layer tracks the velocity | Yes |
+| End-effector pose | N × 7, position then orientation | Converted to joint velocities before any filter runs | Yes |
+| Joint torque | N × J | Applied directly, with gravity compensation added | No |
+
+A command also carries an optional gripper opening per environment, from 0 (closed) to 1 (open). Leaving it out keeps the last value.
+
+**The joint layer** is a built-in PD controller that turns position and velocity targets into torques at the physics rate. It also adds gravity compensation, so the arm does not sag. Its gains belong to the robot, not to the controller, so controllers using these modes share the same low-level behavior.
+
+**Torque commands exclude gravity.** The simulator adds gravity compensation, as Franka's own torque interface does. A zero torque command therefore holds the arm roughly in place instead of letting it fall.
+
+## Rules
+
+- `act` is called once per control step for all environments together, including those that were just reset.
+- `reset` is called at every control step, before `act`. When no environment starts a new episode, all its values are false.
+- The command is held until the next control step.
+- Commands beyond the robot's limits are clamped, and the number of clamped steps is reported.
+- A value that is not a finite number ends that episode as a failure.
+- The time `act` takes does not affect simulated time. A configurable delay is planned.
+- A controller must not change the observation or keep it without copying.
+
+## Safety filters
+
+A filter provides the same parts as a controller, with two differences: it declares which command modes it accepts and which one it returns, and its `apply` step takes both the observation and the incoming command.
+
+It returns three things:
+
+| Result | Shape | Meaning |
+| --- | --- | --- |
+| Command | As its output mode | The command to use instead |
+| Changed | N | Whether the filter altered the command |
+| No safe command | N | Whether no command could satisfy all zones |
+
+The last two are logged, so a user can see how often a filter steps in and how often it runs out of options.
+
+### Built-in CBF filter
+
+- **Accepts** joint position and joint velocity. **Returns** joint velocity. End-effector poses work too, because they have already become joint velocities by then.
+- **Position commands** are first turned into the velocity that would reach the target in one control step, limited to the robot's maximum joint speeds.
+- **What it does:** picks the joint velocity closest to the requested one that keeps clearance from shrinking too fast for every valid link and zone pair. It accounts for the zone's own motion.
+- **When no safe velocity exists:** it commands zero velocity and reports it. Standing still is not always safe, because a moving human can still reach the robot. The safety monitor and the metrics cover that case.
+- **Main setting:** how quickly clearance may shrink as the robot nears a zone. Low values are cautious, high values allow closer and faster motion.
+
+Torque controllers such as operational-space control cannot use this filter. Combining them is rejected when the config is checked. A torque-level filter is future work.
+
+## Controllers that ship as examples
+
+| Name | Mode | Purpose |
+| --- | --- | --- |
+| `joint_pd` | Joint velocity | The simplest working controller, and the one to pair with the CBF filter |
+| `osc` | Joint torque | Shows the torque path and the `model` group |
+| `mppi` | Joint velocity | *Planned:* a batched predictive controller |
+| `policy` | Any | *Planned:* loads a trained policy |
+
+`joint_pd` and `osc` follow the task's end-effector and gripper target, so both can run every built-in task. `joint_pd` uses the built-in inverse kinematics to turn each new target into joint positions. It then turns the remaining position error into a velocity command, and the joint layer tracks that velocity.
+
+## Controllers that cannot run as a batch
+
+A controller written for a single robot can run through a wrapper. The wrapper calls it once per environment, with that environment's values as NumPy arrays on the CPU. This is slow and meant for a handful of environments, for example to try an existing controller before porting it.
+
+## Open decisions
+
+| Question | Proposal |
+| --- | --- |
+| Which batched solver does the CBF filter use? | One with a fixed number of iterations, so cost per step is predictable. Compare candidates on the first benchmark |
+| What if a target cannot be reached by any joint position? | Use the closest one the inverse kinematics finds, and report how often this happens |

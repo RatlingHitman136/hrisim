@@ -1,0 +1,107 @@
+# Zones
+
+**Status: draft.** Shared conventions and shape letters are in the [interfaces overview](README.md).
+
+A zone is a region the robot must stay out of, or must stay inside. Zones are data: they are written in the run config and can be changed while a run is going. They never push on anything. They are only measured.
+
+## What defines a zone
+
+| Property | Meaning | Default |
+| --- | --- | --- |
+| `name` | Unique name, used in logs, metrics and live editing | Required |
+| `shape` | Sphere, capsule, box or half-space, with its dimensions | Required |
+| `rule` | `keep_out` or `keep_in` | `keep_out` |
+| `attach_to` | What the zone moves with | The environment, so it stays still |
+| `position`, `orientation` | Pose relative to what it is attached to | Centered, not rotated |
+| `margin` | Extra distance to keep from the boundary | 0 |
+| `active` | Time windows within the episode when the zone applies | Always |
+| `links` | Which robot links it applies to | All moving links and the payload |
+
+The fixed base is left out by default because it can never move out of a zone. Leaving out further links is useful too, for example when a hand has to reach into an area that the elbow must avoid.
+
+### Shapes
+
+| Shape | Dimensions |
+| --- | --- |
+| Sphere | Radius |
+| Capsule | Radius, and length between the centers of the two end caps, along local z |
+| Box | Full side lengths in x, y and z, not half lengths |
+| Half-space | None. The boundary is the local x-y plane and the zone fills the side below it |
+
+![The four zone shapes with their dimensions, in the zone's own axes](../images/zone-shapes.svg)
+
+### What a zone can be attached to
+
+- **The environment:** the zone stays still.
+- **A human link,** such as `right_hand`: the zone follows it.
+- **A task object,** by name: the zone follows it.
+
+To protect the whole human, the config accepts `human` as a shortcut. It creates one capsule zone per body link, matching that link's size, so it uses eight slots.
+
+### Margins that depend on speed
+
+*Planned.* The margin will be able to grow with robot speed, as in speed-and-separation monitoring. The exact formula has to be checked against the safety standard before it is written down here.
+
+## What is measured
+
+One number sums up each pair of robot link and zone: **clearance**, the distance left before a violation, with the margin already subtracted.
+
+| Clearance | Meaning |
+| --- | --- |
+| Positive | Allowed, with this much room left |
+| Zero | On the limit |
+| Negative | Violated, by this depth |
+
+![Clearance in three cases: keep-out allowed, keep-out violated and keep-in allowed](../images/clearance.svg)
+
+The sign means the same for both rules. For `keep_in`, clearance is the room left before any part of the link leaves the zone. A controller can therefore treat all zones alike.
+
+Each pair also has the closest points, the direction that increases clearance fastest and the zone's velocity at that point. The fields are listed in [observation.md](observation.md#zones).
+
+**Rules that make these values safe to use**
+
+- Pairs that do not apply are marked as not valid, and their clearance is 1000 m. A large finite value is used because infinity can turn into invalid numbers in later arithmetic.
+- The direction is always a unit vector. Where it is undefined, such as at the exact center of a sphere, a fixed one is used.
+- The margin is part of clearance, but the closest points lie on the zone's real surface, without the margin.
+
+## When a violation counts
+
+- A violation is a negative clearance on any physics step, not only at control steps.
+- Checks happen at separate instants. At 500 steps per second, a link moving at 2 m/s travels 4 mm between checks, so zones thinner than that can be missed.
+- Robot speed is recorded with each violation. This separates a robot driving into a zone from a zone moving onto a stopped robot.
+
+**Separation is not clearance.** Separation is the distance between the surfaces of the robot and the human body, without any zone or margin. Because the two do not collide in physics, a separation of zero or less is how contact is recorded. It is measured whenever a run has a human, even if no zone is attached to them.
+
+## Several zones at once
+
+Each zone is checked on its own. With two `keep_in` zones, a link must be inside both. Joining two `keep_in` zones into one larger allowed area is not supported in the first version.
+
+## Changing zones during a run
+
+Zones can be added, moved, resized, switched on or off and removed, from the website, the HTTP API or code.
+
+- Zones are addressed by name.
+- A change applies to all environments or to a chosen list.
+- It takes effect at the start of the next control step, never in the middle of one.
+- A new zone needs a free slot. The number of slots is set by `zones.capacity` and cannot grow during a run, because that would force GPU memory to be rebuilt.
+- Every change is written to the run log with its time. The results are marked as edited, since the config alone no longer describes the run.
+
+## Adding your own zone behavior
+
+A zone behavior controls how one zone moves or changes, for example a zone that follows a conveyor. It provides two parts:
+
+| Part | Required | Purpose |
+| --- | --- | --- |
+| `update` | Yes | Sets the zone's pose, velocity, margin and on/off state in every environment |
+| `reset` | No | Prepares environments that start a new episode |
+
+`update` runs once per control step. Between calls, the simulator keeps moving the zone at the velocity you set, so the zone stays smooth at the physics rate. If the velocity does not match the motion, the zone will jump at each control step and the CBF filter will react to the wrong speed.
+
+New **shapes** are not an extension point yet, since each one needs its own GPU distance calculation.
+
+## Open decisions
+
+| Question | Proposal |
+| --- | --- |
+| Can one zone differ between environments? | Yes. Position, size and margin accept random ranges, and edits can target chosen environments |
+| Do zones check the gripper fingers separately? | Yes. They are links like any other |

@@ -1,0 +1,30 @@
+# Design decisions
+
+What was decided and why. Decisions marked *for now* are expected to be revisited. Questions that are still open are listed at the end of each [interface document](interfaces/README.md) and of [architecture.md](architecture.md).
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2026-12-13 | This is a tool, not a controller study | Controllers ship as examples that exercise the interface |
+| 2026-12-13 | The environment layer is written here, directly on Newton | The author wants to build it. Newton's role was widened later, see below |
+| 2026-12-13 | Repeated runs agree statistically, not bit for bit | GPU physics is not deterministic by default; more episodes narrow the uncertainty |
+| 2026-12-13 | *For now,* the human triggers zones but does not collide with the robot | Simpler and more stable; contact is measured as zero or negative separation |
+| 2026-12-13 | *For now,* the CBF safety filter works on joint velocities | A smaller problem that is easier to batch than torque-level filtering |
+| 2026-12-13 | Public project under Apache-2.0 | Same license as Newton |
+| 2026-12-13 | A run is one config file with many environments, and an "experiment" is one environment | Keeps one meaning for a run; comparing setups means several runs |
+| 2026-12-13 | A website to start, stop and open runs, see all environments and watch one live is part of 0.1 | It is the main way the tool is used |
+| 2026-12-13 | A server runs the website, and every run is its own program with the viewer inside | A crash ends one run, not the website; Newton's viewer needs the model in the same program |
+| 2026-12-13 | Python throughout: Warp for the fast loop, PyTorch for the slow loop | Both are compiled for the GPU, and users can write controllers in PyTorch |
+| 2026-12-13 | Newton is used beyond physics: inverse kinematics, controllers, viewer. Never in a public interface | Less to write; a change in Newton stays inside |
+| 2026-12-13 | Newton's joint drives apply commands, with gravity compensation added | Less to write, and the arm does not sag |
+| 2026-12-13 | The human is part of the Newton model, with collisions off | The viewer and later cameras can see them, and contact can be added later |
+| 2026-12-13 | Resets are passed as one true-or-false value per environment | A list of indices would make the GPU wait for the CPU at every control step |
+| 2026-12-13 | Controllers see the human at 25 Hz by default | Real cameras are slower than the controller; the monitor still uses the true values |
+| 2026-12-13 | A checkpoint holds finished episodes; unfinished ones start again | Starting conditions depend only on the seed, so controllers need no saving code |
+| 2026-12-13 | Results are CSV and JSON files, and an experiment tracker always runs alongside | Files can be read by anything and do not depend on the tracker |
+| 2026-12-13 | The tracker is MLflow | It stores and searches runs with their settings and files; TensorBoard mainly shows curves |
+| 2026-12-13 | *For now,* the website is plain HTML and JavaScript without a framework | It has only three screens, and there is no build step |
+| 2026-12-14 | The first robot is the Franka FR3, not the Panda | Newton includes it, so no extra files are needed |
+| 2026-12-14 | The viewer gets a copy of the open environment, and the website server passes it through | [Tested](first-test.md): it works, and nothing done in the viewer can reach the simulation |
+| 2026-12-14 | 0.1 is built in [five stages](plan/README.md), each tested on its own | A later stage cannot quietly break an earlier one |
+| 2026-12-14 | The task interface has no `reward` in 0.1 | Only training would use it, and it can be added later without breaking anything |
+| 2026-12-14 | The website server uses FastAPI | It handles the API, live connections and tokens |

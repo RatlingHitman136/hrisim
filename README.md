@@ -1,0 +1,67 @@
+# hrisim
+
+A GPU-parallel simulator for testing how robot arms behave around zones they must not enter, including zones that move with a human.
+
+> **Status: design stage.** The interfaces are being written and there is nothing to install yet. A [first test](docs/first-test.md) runs 1,024 arms at about three times real time on one GPU, with physics, zones and a simple controller only. `hrisim` is a working name.
+
+## What it is for
+
+A robot arm that shares its space with a person has to finish its task without entering certain areas: around the person, around equipment, or outside its own workspace. This tool lets you put a controller in that situation thousands of times in parallel and measure what happens.
+
+You describe the robot, the task, the zones and the human in one config file, plug in a controller, and get safety and task metrics back.
+
+## Planned features
+
+- **Many environments at once** on a single GPU, each with its own random starting conditions.
+- **Restriction zones** to stay out of or stay inside, fixed in place or attached to a moving human.
+- **A simulated human** that reaches or walks into the workspace.
+- **One interface for controllers,** from a simple joint controller to a learned policy, with optional safety filters.
+- **Safety and task metrics,** such as violations, distance to the human, success rate and time to goal.
+- **A website** to start, stop and open runs, see all environments at a glance, and open one to watch it live with its metrics. Zones can be edited while a run is going.
+
+Camera-based perception, motion-capture humans and recorded replays are planned for after the first version.
+
+## How it works
+
+```mermaid
+flowchart LR
+    config["Run config<br>robot, task, zones, human"] --> sim
+    controller["Controller<br>yours or a built-in one"] <--> sim["Simulator<br>thousands of environments<br>on one GPU"]
+    sim --> results["Results<br>safety and task metrics"]
+    sim <--> browser["Website<br>start and stop runs,<br>live view, zone editing"]
+
+    classDef yours stroke:#d9822b,stroke-width:3px
+    class config,controller yours
+```
+
+Orange outlines mark the parts you provide or can replace.
+
+Each control step repeats the same loop on the GPU:
+
+1. The controller reads the state of the robot, the task, the zones and the human.
+2. It returns a command, which a safety filter may adjust.
+3. Physics moves the robot and the human moves along its path.
+4. The distance from every robot link to every zone is measured, and violations are recorded.
+
+Physics comes from [Newton](https://github.com/newton-physics/newton) with the MuJoCo Warp solver. The zones, human, controller interface, metrics and tools around them are part of this project. The first supported robot is the Franka FR3.
+
+## What it is not
+
+- A physics engine.
+- A certified safety tool. Results describe a simulation and do not prove that a real robot cell is safe.
+- A ranking of controllers. The ones included are examples to start from.
+
+## Requirements
+
+An NVIDIA GPU is needed for full speed. Development targets an RTX 4070 Super with 12 GB of memory, on Linux or Windows with WSL2.
+
+## Documentation
+
+- [Documentation index](docs/README.md)
+- [Architecture](docs/architecture.md): the parts inside the tool and how they work together
+- [Public interfaces](docs/interfaces/README.md): how to describe a run and connect your own controller, zones or task
+- [Design decisions](docs/decisions.md): what was decided and why
+
+## License
+
+[Apache License 2.0](LICENSE)

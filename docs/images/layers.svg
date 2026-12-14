@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 592" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">All blocks and their layers</title>
+  <desc id="d">Seven layers from top to bottom: browser, website server, runner, slow loop, fast loop, Newton and storage. Runner, slow loop, fast loop and Newton together form one run program.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="590" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="30" y="49" font-size="15" font-weight="600">Browser</text>
+  <text x="30" y="68" fill="#57606a">HTML, JavaScript</text>
+  <rect x="170" y="28" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="246.25" y="57" text-anchor="middle">Run list</text>
+  <rect x="332.5" y="28" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="408.75" y="48.5" text-anchor="middle">Environment</text>
+  <text x="408.75" y="65.5" text-anchor="middle">grid</text>
+  <rect x="495" y="28" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="571.25" y="57" text-anchor="middle">Live metrics</text>
+  <rect x="657.5" y="28" width="152.5" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="733.75" y="57" text-anchor="middle">3D view</text>
+  <text x="30" y="121" font-size="15" font-weight="600">Website server</text>
+  <text x="30" y="140" fill="#57606a">Python, always on</text>
+  <rect x="170" y="100" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="246.25" y="129" text-anchor="middle">HTTP API</text>
+  <rect x="332.5" y="100" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="408.75" y="129" text-anchor="middle">Run queue</text>
+  <rect x="495" y="100" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="571.25" y="120.5" text-anchor="middle">Live data</text>
+  <text x="571.25" y="137.5" text-anchor="middle">relay</text>
+  <rect x="657.5" y="100" width="152.5" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="733.75" y="129" text-anchor="middle">Access token</text>
+  <rect x="16" y="162" width="808" height="298" fill="#f6f8fa" rx="10" stroke="#57606a" stroke-width="1.5"/>
+  <text x="30" y="182" font-weight="600">Run: one program per config file</text>
+  <text x="30" y="217" font-size="15" font-weight="600">Runner</text>
+  <text x="30" y="236" fill="#57606a">Python</text>
+  <rect x="170" y="196" width="120" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="230" y="225" text-anchor="middle">Config check</text>
+  <rect x="300" y="196" width="120" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="360" y="216.5" text-anchor="middle">Change</text>
+  <text x="360" y="233.5" text-anchor="middle">queue</text>
+  <rect x="430" y="196" width="120" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="490" y="225" text-anchor="middle">Results</text>
+  <rect x="560" y="196" width="120" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="620" y="225" text-anchor="middle">Live data</text>
+  <rect x="690" y="196" width="120" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="750" y="225" text-anchor="middle">Viewer</text>
+  <text x="30" y="285" font-size="15" font-weight="600">Slow loop</text>
+  <text x="30" y="304" fill="#57606a">PyTorch, 100 Hz</text>
+  <rect x="170" y="264" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="219.167" y="293" text-anchor="middle">Reset</text>
+  <rect x="278.333" y="264" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="327.5" y="293" text-anchor="middle">Observe</text>
+  <rect x="386.667" y="264" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="435.833" y="293" text-anchor="middle">Control</text>
+  <rect x="495" y="264" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="544.167" y="293" text-anchor="middle">Filter</text>
+  <rect x="603.333" y="264" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="652.5" y="293" text-anchor="middle">Evaluate</text>
+  <rect x="711.667" y="264" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="760.833" y="284.5" text-anchor="middle">Zone</text>
+  <text x="760.833" y="301.5" text-anchor="middle">behaviors</text>
+  <text x="30" y="353" font-size="15" font-weight="600">Fast loop</text>
+  <text x="30" y="372" fill="#57606a">Warp, 500 Hz</text>
+  <rect x="170" y="332" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="219.167" y="361" text-anchor="middle">Joint layer</text>
+  <rect x="278.333" y="332" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="327.5" y="361" text-anchor="middle">Physics</text>
+  <rect x="386.667" y="332" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="435.833" y="361" text-anchor="middle">Human</text>
+  <rect x="495" y="332" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="544.167" y="361" text-anchor="middle">Zones</text>
+  <rect x="603.333" y="332" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="652.5" y="352.5" text-anchor="middle">Safety</text>
+  <text x="652.5" y="369.5" text-anchor="middle">monitor</text>
+  <rect x="711.667" y="332" width="98.3333" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="760.833" y="361" text-anchor="middle">Counters</text>
+  <text x="30" y="421" font-size="15" font-weight="600">Newton</text>
+  <text x="30" y="440" fill="#57606a">with MuJoCo Warp</text>
+  <rect x="170" y="400" width="98.3333" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="219.167" y="420.5" text-anchor="middle">Robot</text>
+  <text x="219.167" y="437.5" text-anchor="middle">import</text>
+  <rect x="278.333" y="400" width="98.3333" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="327.5" y="429" text-anchor="middle">Solver</text>
+  <rect x="386.667" y="400" width="98.3333" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="435.833" y="429" text-anchor="middle">Joint drives</text>
+  <rect x="495" y="400" width="98.3333" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="544.167" y="420.5" text-anchor="middle">Inverse</text>
+  <text x="544.167" y="437.5" text-anchor="middle">kinematics</text>
+  <rect x="603.333" y="400" width="98.3333" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="652.5" y="420.5" text-anchor="middle">Operational-</text>
+  <text x="652.5" y="437.5" text-anchor="middle">space control</text>
+  <rect x="711.667" y="400" width="98.3333" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="760.833" y="420.5" text-anchor="middle">Browser</text>
+  <text x="760.833" y="437.5" text-anchor="middle">viewer</text>
+  <text x="30" y="501" font-size="15" font-weight="600">Storage</text>
+  <text x="30" y="520" fill="#57606a">on disk</text>
+  <rect x="170" y="480" width="315" height="48" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="327.5" y="509" text-anchor="middle">Run folder: CSV, JSON, config, checkpoints</text>
+  <rect x="495" y="480" width="315" height="48" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="652.5" y="509" text-anchor="middle">MLflow</text>
+  <path d="M20 546H820" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="60" y="559" width="24" height="18" fill="#cfe0f5" rx="6" stroke="#2f6db5" stroke-width="1.5"/>
+  <text x="94" y="573">Written in this project</text>
+  <rect x="290" y="559" width="24" height="18" fill="#cfe0f5" rx="6" stroke="#d9822b" stroke-width="3"/>
+  <text x="324" y="573">You can plug in your own</text>
+  <rect x="540" y="559" width="24" height="18" fill="#e4e8ec" rx="6" stroke="#57606a" stroke-width="1.5"/>
+  <text x="574" y="573">Existing software</text>
+</svg>

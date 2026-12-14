@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 412" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#1f2328">
+  <title id="t">Control steps and physics steps</title>
+  <desc id="d">Clearance over 30 milliseconds. The controller observes every 10 milliseconds and sees positive clearance each time. Between two observations, four physics steps have negative clearance, which the safety monitor records.</desc>
+  <!-- Example: a finger of 10 mm radius cuts the corner of a box zone at 2 m/s, its axis passing 7 mm from the corner -->
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2f6db5"/></marker>
+  </defs>
+  <rect x="1" y="1" width="838" height="410" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="87" y="46" width="228" height="30" fill="#e4e8ec" rx="4"/>
+  <text x="201" y="66" text-anchor="middle">Command 1 is held</text>
+  <rect x="321" y="46" width="228" height="30" fill="#e4e8ec" rx="4"/>
+  <text x="435" y="66" text-anchor="middle">Command 2 is held</text>
+  <rect x="555" y="46" width="228" height="30" fill="#e4e8ec" rx="4"/>
+  <text x="669" y="66" text-anchor="middle">Command 3 is held</text>
+  <text x="84" y="32" font-weight="600">Controller runs every 10 ms</text>
+  <text x="92" y="108" font-weight="600">Clearance (mm)</text>
+  <rect x="84" y="282" width="702" height="52" fill="#f6c9c4" opacity="0.55"/>
+  <path d="M84 234.5H786" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M84 187H786" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <path d="M84 139.5H786" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <text x="72" y="287" text-anchor="end" fill="#57606a">0</text>
+  <text x="72" y="239.5" text-anchor="end" fill="#57606a">5</text>
+  <text x="72" y="192" text-anchor="end" fill="#57606a">10</text>
+  <text x="72" y="144.5" text-anchor="end" fill="#57606a">15</text>
+  <path d="M84 42V334" fill="none" stroke="#d9822b" stroke-width="2"/>
+  <text x="84" y="354" text-anchor="middle" fill="#57606a">0 ms</text>
+  <path d="M318 42V334" fill="none" stroke="#d9822b" stroke-width="2"/>
+  <text x="318" y="354" text-anchor="middle" fill="#57606a">10 ms</text>
+  <path d="M552 42V334" fill="none" stroke="#d9822b" stroke-width="2"/>
+  <text x="552" y="354" text-anchor="middle" fill="#57606a">20 ms</text>
+  <path d="M786 42V334" fill="none" stroke="#d9822b" stroke-width="2"/>
+  <text x="786" y="354" text-anchor="middle" fill="#57606a">30 ms</text>
+  <path d="M84 282H786" fill="none" stroke="#57606a" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <path d="M84.0 128.5L130.8 155.3L177.6 182.2L224.4 209.1L271.2 235.9L318.0 262.8L364.8 289.4L411.6 307.8L458.4 307.8L505.2 289.4L552.0 262.8L598.8 235.9L645.6 209.1L692.4 182.2L739.2 155.3L786.0 128.5" fill="none" stroke="#2f6db5" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="84" cy="128.5" r="10" fill="#ffffff" stroke="#d9822b" stroke-width="3"/>
+  <circle cx="84" cy="128.5" r="5" fill="#2f6db5"/>
+  <circle cx="130.8" cy="155.3" r="5" fill="#2f6db5"/>
+  <circle cx="177.6" cy="182.2" r="5" fill="#2f6db5"/>
+  <circle cx="224.4" cy="209.1" r="5" fill="#2f6db5"/>
+  <circle cx="271.2" cy="235.9" r="5" fill="#2f6db5"/>
+  <circle cx="318" cy="262.8" r="10" fill="#ffffff" stroke="#d9822b" stroke-width="3"/>
+  <circle cx="318" cy="262.8" r="5" fill="#2f6db5"/>
+  <circle cx="364.8" cy="289.4" r="5" fill="#b3382c"/>
+  <circle cx="411.6" cy="307.8" r="5" fill="#b3382c"/>
+  <circle cx="458.4" cy="307.8" r="5" fill="#b3382c"/>
+  <circle cx="505.2" cy="289.4" r="5" fill="#b3382c"/>
+  <circle cx="552" cy="262.8" r="10" fill="#ffffff" stroke="#d9822b" stroke-width="3"/>
+  <circle cx="552" cy="262.8" r="5" fill="#2f6db5"/>
+  <circle cx="598.8" cy="235.9" r="5" fill="#2f6db5"/>
+  <circle cx="645.6" cy="209.1" r="5" fill="#2f6db5"/>
+  <circle cx="692.4" cy="182.2" r="5" fill="#2f6db5"/>
+  <circle cx="739.2" cy="155.3" r="5" fill="#2f6db5"/>
+  <circle cx="786" cy="128.5" r="10" fill="#ffffff" stroke="#d9822b" stroke-width="3"/>
+  <circle cx="786" cy="128.5" r="5" fill="#2f6db5"/>
+  <rect x="357" y="156" width="156" height="42" fill="#ffffff"/>
+  <text x="435" y="172" text-anchor="middle" font-weight="600">The controller sees</text>
+  <text x="435" y="191" text-anchor="middle" font-weight="600">2 mm of room, twice</text>
+  <path d="M397 201L332 253.8" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <path d="M473 201L538 253.8" fill="none" stroke="#1f2328" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="435" y="328" text-anchor="middle" font-weight="600">The monitor sees 4 violations</text>
+  <text x="92" y="328" fill="#1f2328">Violated</text>
+  <path d="M20 370H820" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <circle cx="96" cy="391" r="5" fill="#2f6db5"/>
+  <text x="110" y="396">Physics step, allowed</text>
+  <circle cx="306" cy="391" r="5" fill="#b3382c"/>
+  <text x="320" y="396">Physics step, violated</text>
+  <circle cx="520" cy="391" r="8" fill="#ffffff" stroke="#d9822b" stroke-width="3"/>
+  <text x="537" y="396">Control step: what the controller sees</text>
+</svg>
