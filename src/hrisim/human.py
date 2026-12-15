@@ -125,13 +125,15 @@ def _move(motion: int, settings: Settings, tick: wp.array(dtype=int), ahead: int
 @wp.kernel
 def _separate(
     body_q: wp.array2d(dtype=wp.transform), link_body: wp.array(dtype=int), first: wp.array(dtype=int), link_a: wp.array(dtype=wp.vec3),
-    link_b: wp.array(dtype=wp.vec3), link_radius: wp.array(dtype=float), body: Body, radius: wp.array2d(dtype=float),
-    length: wp.array2d(dtype=float), separation: wp.array(dtype=float),
+    link_b: wp.array(dtype=wp.vec3), link_radius: wp.array(dtype=float), payload: int, held: wp.array(dtype=bool), body: Body,
+    radius: wp.array2d(dtype=float), length: wp.array2d(dtype=float), separation: wp.array(dtype=float),
 ):  # fmt: skip
     """Smallest distance between the surfaces of the robot and the body. Zero or less means contact."""
     env = wp.tid()
     low = float(FAR)
     for link in range(link_body.shape[0]):
+        if link == payload and not held[env]:
+            continue
         for c in range(first[link], first[link + 1]):
             a = wp.transform_point(body_q[env, link_body[link]], link_a[c])
             b = wp.transform_point(body_q[env, link_body[link]], link_b[c])
@@ -178,5 +180,5 @@ class Human:
         wp.launch(_move, self.n, inputs=[self.motion, self.settings, tick, ahead, self.dt], outputs=[self.body], device=self.device)
 
     def separate(self, body_q, links):
-        shapes = [links.body, links.first, links.a, links.b, links.radius]
+        shapes = [links.body, links.first, links.a, links.b, links.radius, links.payload, links.held]
         wp.launch(_separate, self.n, inputs=[body_q, *shapes, self.body, wp.from_torch(self.radius), wp.from_torch(self.length)], outputs=[self.separation_wp], device=self.device)

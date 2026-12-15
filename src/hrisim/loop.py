@@ -6,6 +6,7 @@ import torch
 import warp as wp
 
 from hrisim import randomness, robots
+from hrisim.grasp import Grasp, box_capsule
 from hrisim.human import FAR, Human
 from hrisim.kinematics import ForwardKinematics, InverseKinematics, recorded
 from hrisim.metrics import RESULTS, Metrics
@@ -32,16 +33,29 @@ class Simulation:
         self.robot = robots.get(config.robot.type)
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
         self.human = Human(config.human, n, self.dt, device) if config.human else None
-        self.physics = Physics(self.robot, n, self.dt, config.physics.solver, device, self.human)
-        bodies = [self.physics.body_names.index(link.body) for link in self.robot.links]
-        self.zones = Zones(config.zones, config.behaviors, self.human, self.robot, bodies, n, device)
-        self.metrics = Metrics(n, config.run.episodes_per_env, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device)
-        self.monitor = Monitor(config.monitor, self.robot, self.physics, self.dt, n, device)
+        objects, torque = config.task_class.objects(config.task_params), config.controller_class.mode == "joint_torque"
+        self.physics = Physics(self.robot, n, self.dt, config.physics.solver, device, self.human, objects, torque)
+        bodies, payload = [self.physics.body_names.index(link.body) for link in self.robot.links], None
+        self.grasp = Grasp(self.physics, self.robot, n, device) if objects else None
+        if objects:  # the payload link is the object itself, and counts only while it is held
+            bodies[-1], payload = self.physics.object_bodies[0], ((box_capsule(objects[0].size),), self.grasp.held_wp)
+        self.zones = Zones(config.zones, config.behaviors, self.human, self.robot, bodies, n, device, payload)
+        self.monitor = Monitor(config.monitor, self.robot, self.physics, self.dt, n, device, torque)
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None
 
         context = dict(num_envs=n, device=self.device, period=self.period, robot=self.robot)
         forward = ForwardKinematics(self.physics, self.robot.end_effector)
-        self.task = config.task_class(SimpleNamespace(**context, forward_kinematics=forward), config.task_params)
+        p, first = self.physics, (self.physics.object_bodies or [0])[0]
+        items = slice(first, first + len(objects))
+        task_context = dict(
+            objects=SimpleNamespace(position=p.body_q[:, items, :3], orientation=p.body_q[:, items, 3:], linear_velocity=p.body_qd[:, items, :3],
+                                    angular_velocity=p.body_qd[:, items, 3:]),
+            place=self.place, held=self.grasp.held if self.grasp else torch.zeros(n, dtype=torch.bool, device=self.device),
+        )  # fmt: skip
+        self.task = config.task_class(SimpleNamespace(**context, forward_kinematics=forward, **task_context), config.task_params)
+        self.objects = task_context["objects"]
+        extra = list(self.task.extra_metrics())
+        self.metrics = Metrics(n, config.run.episodes_per_env, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra)
         inverse = lambda: InverseKinematics(self.robot, n, device)
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
@@ -53,6 +67,7 @@ class Simulation:
         self.draws = randomness.Draws(config.run.seed, self.episode, self.draw)
         self.start_joints = torch.tensor(config.robot.start_joints or self.robot.home, device=self.device)
         self.lower, self.upper, self.fastest = (torch.tensor(v, device=self.device) for v in (self.robot.lower, self.robot.upper, self.robot.max_velocity))
+        self.limit = torch.tensor(self.robot.max_torque, device=self.device) if torque else self.fastest
         self.robot_view = robot_group(self.physics, self.robot)
         self.groups = set().union(*(reader.groups for reader in (self.controller, *self.filters)))
         self.dynamics = Dynamics(self.physics, self.robot) if "model" in self.groups else None
@@ -90,9 +105,16 @@ class Simulation:
     def step(self):
         starting = self.reset()
         observation = self.observe(starting)
-        self.monitor.command[:], counts = self.decide(observation)
+        self.monitor.command[:], gripper, counts = self.decide(observation)
+        self.physics.finger_target[:] = gripper[:, None] * self.physics.open
         self.play()
+        if self.grasp:
+            self.grasp.update()
         self.evaluate(*counts)
+
+    def place(self, position, orientation):
+        """For tasks: where their objects go at the next reset. N x K x 3 and N x K x 4."""
+        self.physics.object_start[:] = torch.cat([position, orientation], dim=2)
 
     def reset(self):
         """New starts where an episode ended, and again where the last start was not fair."""
@@ -101,15 +123,19 @@ class Simulation:
         joints = (self.start_joints + noise * self.config.robot.start_noise).clamp(self.lower, self.upper)
         if self.human:
             self.human.reset(starting, self.draws.stream(randomness.HUMAN))
-        self.physics.reset(starting, joints)
+        self.task.reset(starting, self.draws.stream(randomness.TASK))  # places the objects, so it comes before the physics
+        self.physics.reset(starting, joints, self.physics.object_start if self.grasp else None)
+        if self.grasp:
+            self.grasp.held.masked_fill_(starting, False)
         self.metrics.start(starting)
         self.monitor.start(starting)
         self.zones.reset(starting, self.draws.stream(randomness.ZONES), self.metrics.totals["tick"] * self.dt)
-        self.task.reset(starting, self.draws.stream(randomness.TASK))
         for part in (self.controller, *self.filters):
             part.reset(starting)
         self.measure_now()
-        unfair = (self.zones.clearance < 0).any(2).any(1) | self.zones.find_blocked(self.task.goal()[0].contiguous())
+        unfair = (self.zones.clearance < 0).any(2).any(1)
+        for point in (*self.objects.position.unbind(1), self.task.goal()[0]):
+            unfair |= self.zones.find_blocked(point.contiguous())
         if self.human:
             unfair |= self.human.separation <= 0
         unfair &= starting
@@ -123,17 +149,19 @@ class Simulation:
 
     def observe(self, starting):
         """Everything that somebody asked for. The controller and each filter get only their own groups of it."""
-        n, metrics = self.config.run.num_envs, self.metrics
+        metrics = self.metrics
         goal_position, goal_orientation = self.task.goal()
-        target_position, target_orientation = self.task.target()
+        target_position, target_orientation, target_gripper = self.task.target()
+        if target_gripper is None:
+            target_gripper = self.physics.finger_target.mean(1) / self.physics.open
         groups = {
             "meta": SimpleNamespace(time=metrics.totals["tick"] * self.dt, step=metrics.steps, just_reset=starting, source="ground truth"),
             "robot": self.robot_view,
             "task": SimpleNamespace(
                 goal_position=goal_position, goal_orientation=goal_orientation, goal_uses_orientation=self.task.uses_orientation,
-                target_position=target_position, target_orientation=target_orientation, target_gripper=self.robot_view.gripper_opening,
-                object_position=torch.zeros(n, 0, 3, device=self.device), object_orientation=torch.zeros(n, 0, 4, device=self.device),
-                time_left=(self.config.episode_steps - metrics.steps) * self.period,
+                target_position=target_position, target_orientation=target_orientation, target_gripper=target_gripper,
+                object_position=self.objects.position, object_orientation=self.objects.orientation,
+                time_left=(self.config.episode_steps - metrics.steps) * self.period, **self.task.extra_observations(),
             ),
         }  # fmt: skip
         if "zones" in self.groups:
@@ -150,24 +178,29 @@ class Simulation:
         return groups
 
     def decide(self, groups):
-        """The controller's command after all filters, and what happened to it on the way."""
+        """The controller's command after all filters, its gripper opening, and what happened to them on the way."""
         allowed = lambda part: {name: group for name, group in groups.items() if name in ("meta", "robot", "task", *part.groups)}
         command = self.controller.act(Observation(type(self.controller).__name__, **allowed(self.controller)))
+        command, gripper = command if isinstance(command, tuple) else (command, None)
+        unchanged = self.physics.finger_target.mean(1) / self.physics.open
+        gripper = unchanged if gripper is None else gripper.float().expand(len(unchanged))
         command, broken, clamped = self.make_safe(command)
+        broken |= ~torch.isfinite(gripper)
+        gripper = torch.where(broken | self.metrics.held, unchanged, gripper.clamp(0, 1))
         filtered, no_safe = torch.zeros_like(broken), torch.zeros_like(broken)
         for part in self.filters:
             command, changed, impossible = part.apply(Observation(type(part).__name__, **allowed(part)), command)
             command, unusable, _ = self.make_safe(command)
             broken, filtered, no_safe = broken | unusable, filtered | changed, no_safe | impossible
-        return command, (broken, clamped, filtered, no_safe)
+        return command, gripper, (broken, clamped, filtered, no_safe)
 
     def make_safe(self, command):
-        """A value that is not a number ends the episode, and speeds beyond the limits are clamped."""
+        """A value that is not a number ends the episode, and commands beyond the limits are clamped."""
         if command.shape != self.physics.target_velocity.shape:
             raise SimulationError(f"a command has shape {tuple(command.shape)}, expected {tuple(self.physics.target_velocity.shape)}")
         broken = ~torch.isfinite(command).all(1)
         command = torch.where((broken | self.metrics.held)[:, None], 0.0, command)
-        clamped = command.clamp(-self.fastest, self.fastest)
+        clamped = command.clamp(-self.limit, self.limit)
         return clamped, broken, (clamped != command).any(1)
 
     def evaluate(self, broken, clamped, filtered, no_safe):
@@ -182,7 +215,9 @@ class Simulation:
         for happened, name in ((succeeded, SUCCESS), (failed | broken, FAILURE), (violated, VIOLATION), (self.physics.broken, INVALID)):
             result, ended = torch.where(happened, name, result), ended | happened
         self.ended = ended & going
-        self.metrics.finish(self.ended, result, self.episode, self.draw, self.monitor.stops)
+        extra = self.task.extra_metrics()
+        extra = torch.stack(list(extra.values()), 1) if extra else None
+        self.metrics.finish(self.ended, result, self.episode, self.draw, self.monitor.stops, extra)
         self.episode += self.ended
         self.draw.masked_fill_(self.ended, 0)
 
@@ -196,7 +231,7 @@ class Simulation:
         env = int(self.draw.argmax())
         where = f"environment {env}: no fair start in {MOST_DRAWS} random draws. "
         if (slot := int(self.zones.blocked[env])) >= 0:
-            return where + f"The goal lies inside the keep-out zone '{self.zones.names[slot]}'"
+            return where + f"The goal or an object lies inside the keep-out zone '{self.zones.names[slot]}'"
         if self.human and float(self.human.separation[env]) <= 0 and float(self.human.separation[env]) < FAR:
             return where + "The robot and the human start in contact"
         link, slot = divmod(int(self.zones.clearance[env].argmin()), self.zones.shape[2])

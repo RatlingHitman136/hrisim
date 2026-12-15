@@ -63,7 +63,9 @@ def _count(
 
 
 class Metrics:
-    def __init__(self, num_envs, episodes, slots, physics, robot, human, near_distance, dt, period, device):
+    def __init__(self, num_envs, episodes, slots, physics, robot, human, near_distance, dt, period, device, extra=()):
+        """extra: names of the task's own metrics."""
+        self.names = VALUES + tuple(extra)
         self.n, self.dt, self.period, self.physics, self.device, self.near_distance = num_envs, dt, period, physics, device, near_distance
         self.ee = physics.body_names.index(robot.end_effector)
         self.separation = human.separation_wp if human else wp.full(num_envs, NOT_VALID, dtype=float, device=device)
@@ -79,7 +81,7 @@ class Metrics:
         self.steps, self.clamped, self.filtered, self.no_safe = (zeros(dtype=torch.long) for _ in range(4))
         self.velocity, self.acceleration, self.jerk = zeros(3), zeros(3), zeros()
         # One place for every counted episode, filled in as episodes end. Extra episodes have no place.
-        self.values = zeros(episodes, len(VALUES))
+        self.values = zeros(episodes, len(self.names))
         self.result = torch.full((num_envs, episodes), -1, dtype=torch.long, device=self.held.device)
         self.zone = zeros(episodes, slots, dtype=torch.bool)
 
@@ -95,7 +97,7 @@ class Metrics:
         """After every physics step, inside the recorded loop."""
         p = self.physics
         wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.ee, p.solver.mjw_data.qfrc_actuator,
-                  p.gravity_wp, p.arm, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
+                  p.applied_wp, p.arm, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
 
     def count_step(self, clamped, filtered, no_safe):
         """After every control step."""
@@ -109,7 +111,8 @@ class Metrics:
         for total, happened in ((self.clamped, clamped), (self.filtered, filtered), (self.no_safe, no_safe)):
             total += happened & going
 
-    def finish(self, finished, result, episode, draws, stops):
+    def finish(self, finished, result, episode, draws, stops, extra=None):
+        """extra: the task's own metrics, one column each."""
         """Write down the episodes that just ended, unless they are extra ones."""
         t, steps = self.totals, (self.steps - 1).clamp(min=1)
         nothing = torch.full_like(t["low"], float("nan"))
@@ -128,6 +131,7 @@ class Metrics:
             self.filtered.float(),
             self.no_safe.float(),
             stops.float(),
+            *([] if extra is None else extra.float().unbind(1)),
         ], dim=1)  # fmt: skip
         episodes = self.result.shape[1]
         here = (torch.arange(episodes, device=episode.device) == episode[:, None]) & finished[:, None]

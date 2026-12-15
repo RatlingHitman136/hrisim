@@ -9,13 +9,13 @@ A task defines what the robot should achieve: the objects in the scene, the goal
 | Part | Required | Purpose |
 | --- | --- | --- |
 | Parameters | No | Its settings, with defaults. They fill `task.params` in the config and are checked before the run |
-| `objects` | No | Lists the objects the scene needs: name, shape, size, mass, friction, and whether each is fixed or movable |
+| `objects` | No | Lists the objects the scene needs: name, size, mass and friction. So far every object is a box that can move |
 | `reset` | Yes | Chooses a new goal and places objects in the environments that start a new episode |
 | `goal` | Yes | Returns the final goal for the `task` group of the observation |
-| `target` | No | Returns the next end-effector pose and gripper opening. By default this is the goal itself, with the gripper unchanged |
+| `target` | No | Returns the next end-effector pose and gripper opening. By default this is the goal itself, with the gripper unchanged (`None`) |
 | `status` | Yes | Says which environments have succeeded and which have failed |
 | `extra_observations` | No | Named values of its own to add to the `task` group |
-| `extra_metrics` | No | Named per-episode values of its own to report |
+| `extra_metrics` | No | Named per-episode values of its own to report. Called once before the run to learn the names |
 
 ## Order of calls
 
@@ -34,7 +34,7 @@ flowchart LR
 ```
 
 1. `objects` is called once, before the scene is built. It can only use the task's parameters.
-2. The task then receives its context: number of environments, device, control period, robot description, forward kinematics, and a way to place objects.
+2. The task then receives its context: number of environments, device, control period, robot description and forward kinematics. With objects also their current poses and velocities (`objects`), `place(position, orientation)` to put them somewhere at the next reset, and `held`, whether the gripper holds the first object.
 3. `reset` is called once per control step. Its values are true for all environments at the start, then only for those whose episode has just ended.
 4. `goal`, `target` and `status` are called once per control step.
 
@@ -73,12 +73,12 @@ The target plays no part in judging success.
 
 ## Tasks that ship with the tool
 
-A task is a class based on `hrisim.tasks.Task`. `src/hrisim/tasks/reach.py` is a short example. So far the parts `objects`, `extra_observations` and `extra_metrics` are not available, and neither is `pick_and_place`.
+A task is a class based on `hrisim.tasks.Task`. `src/hrisim/tasks/reach.py` is a short example, and `src/hrisim/tasks/pick_and_place.py` uses every part.
 
 | Name | Goal | Success | Failure |
 | --- | --- | --- | --- |
 | `reach` | Move the end effector to a random pose | Within a position tolerance, and an orientation tolerance if enabled, for a set time | None |
-| `pick_and_place` | Move an object to a random place on the table | Object within tolerance, released and at rest | Object falls off the table |
+| `pick_and_place` | Move a cube to a random place on the table | Cube within tolerance, released and at rest | Cube dropped on the way, or let go away from the goal |
 | `handover_approach` | *Planned:* bring an object near a human hand and wait | To be defined | To be defined |
 
 **Reaching with a human nearby is not a separate task.** It is `reach` with a human and zones added in the config. Any task can be combined with any human motion and any zones in the same way.
@@ -93,6 +93,21 @@ A task is a class based on `hrisim.tasks.Task`. `src/hrisim/tasks/reach.py` is a
 | `hold_s` | How long it must stay there | 0.5 |
 
 Goals are made by drawing joint positions and calculating where they put the end effector. Every goal is therefore within reach.
+
+### Settings of `pick_and_place`
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `size`, `mass`, `friction` | The cube: side in meters, mass in kg, friction coefficient | 0.05, 0.1, 1.0 |
+| `area` | Where the cube and the goal can be: x from, to, then y from, to, in meters | 0.35 to 0.65, −0.3 to 0.3 |
+| `min_distance` | Least distance between cube and goal | 0.15 |
+| `tolerance` | How close to the goal the cube must end up | 0.02 |
+| `step_tolerance` | How close the end effector must get before the next target step | 0.01 |
+| `lift` | Height above the table while carrying | 0.15 |
+| `grip_s` | How long to squeeze before lifting | 0.2 |
+| `drop_s` | Losing the cube for this long while carrying it counts as dropping it | 0.1 |
+
+The cube starts at a random place and turn. Lifting follows the cube until it is grasped, so a cube that was nudged is still found. The task adds `target_step` (0 to 6) to the `task` group, and `target_step_reached` to the results, which shows how far failed and timed-out episodes got.
 
 ## Rules
 

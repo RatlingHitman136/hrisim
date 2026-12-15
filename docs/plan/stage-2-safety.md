@@ -39,10 +39,10 @@ The filter prevents all violations of fixed zones, clearly lowers those with the
 
 | Goal | Result |
 | --- | --- |
-| Solver under 2 ms and within 0.001 rad/s | Within 0.00004 rad/s, never wrong about whether a safe speed exists. Time not verified on the final code: an earlier version took about 1 ms on a free GPU, and the final one 4.3 ms in `benchmarks/cbf_solver.py` while a game kept the GPU 98% busy |
+| Solver under 2 ms and within 0.001 rad/s | Within 0.00004 rad/s, never wrong about whether a safe speed exists. 1.9 ms in `benchmarks/cbf_solver.py`, 2.6 ms for the whole filter, measured after stage 3 on a mostly free GPU |
 | No violations of fixed zones | None in 22,752 episodes that started at least the buffer (5 mm) away from every zone, with zones to stay out of and to stay inside |
 | Clearly fewer violations with the human | `reach_human`: 13.3% of episodes without the filter, 0.1% with it. 12% of episodes then run out of time, because the robot waits for the person |
-| 1,024 environments in real time | Not verified on the final code, because a game kept the GPU busy. An earlier version, with easier example settings, reached 1.8 times real time with the human and 1.2 times with the filter as well. Check with `uv run python benchmarks/speed.py --safety` |
+| 1,024 environments in real time | 1.5 times real time with the human and the filter, 2.7 times without them. Measured after stage 3, with code that includes stage 2, on a mostly free GPU. While a game ran, both were about half as fast |
 | Automatic tests | All pass except the speed test, which needs a free GPU and failed while a game was running. Without a GPU, all 99 others pass |
 
 What was learned:

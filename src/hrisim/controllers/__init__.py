@@ -2,6 +2,7 @@
 
 from hrisim.controllers.base import Controller
 from hrisim.controllers.joint_pd import JointPD
+from hrisim.controllers.osc import OSC
 
-BUILT_IN = {"joint_pd": JointPD}
-__all__ = ["BUILT_IN", "Controller", "JointPD"]
+BUILT_IN = {"joint_pd": JointPD, "osc": OSC}
+__all__ = ["BUILT_IN", "OSC", "Controller", "JointPD"]

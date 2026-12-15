@@ -1,5 +1,7 @@
 """The robot in Newton. Only this module and kinematics.py know how Newton stores things."""
 
+from dataclasses import replace
+
 import newton
 import torch
 import warp as wp
@@ -9,6 +11,7 @@ from hrisim.human import Body
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
 UNSTABLE = 10.0  # a joint this many times faster than its limit means that the physics broke down
+GAP = 0.01  # meters. Shapes closer than this count as possible contacts. Newton's 0.1 m overflowed the contact limit
 
 
 @wp.kernel
@@ -22,6 +25,16 @@ def _find_broken(
             broken[env] = True
     if overflow[env] != 0:
         broken[env] = True
+
+
+@wp.kernel
+def _apply_torque(gravity: wp.array2d(dtype=float), torque: wp.array2d(dtype=float), joint_f: wp.array2d(dtype=float)):
+    """Gravity compensation plus the commanded torque, which is zero unless the controller commands torques."""
+    env, j = wp.tid()
+    extra = float(0.0)
+    if j < torque.shape[1]:
+        extra = torque[env, j]
+    joint_f[env, j] = gravity[env, j] + extra
 
 
 @wp.kernel
@@ -39,15 +52,27 @@ def add_human(builder, radius, length):
         builder.add_shape_capsule(builder.add_body(is_kinematic=True), radius=r, half_height=size / 2, cfg=unfelt)
 
 
-def add_robot(builder, robot):
-    """Add one arm to a Newton model builder, with the parts that the robot file leaves out."""
+def add_objects(builder, objects):
+    """Boxes that lie free in the scene, each with its own free joint."""
+    for item in objects:
+        half = [s / 2 for s in item.size]
+        felt = replace(builder.default_shape_cfg, density=item.mass / (8 * half[0] * half[1] * half[2]), mu=item.friction)
+        builder.add_shape_box(builder.add_body(label=item.name), hx=half[0], hy=half[1], hz=half[2], cfg=felt)
+
+
+def add_robot(builder, robot, torque=False):
+    """Add one arm to a Newton model builder, with the parts that the robot file leaves out.
+
+    With `torque`, the arm's joints get no drive: the controller's torques move them.
+    """
     builder.add_urdf(robot.file(), floating=False, enable_self_collisions=False)
     names = [label.split("/")[-1] for label in builder.joint_label]
     for i, joint in enumerate(robot.joints + robot.finger_joints):
         dof, arm = builder.joint_qd_start[names.index(joint)], i < len(robot.joints)
-        builder.joint_target_mode[dof] = int(newton.JointTargetMode.VELOCITY if arm else newton.JointTargetMode.POSITION)
+        mode = (newton.JointTargetMode.NONE if torque else newton.JointTargetMode.VELOCITY) if arm else newton.JointTargetMode.POSITION
+        builder.joint_target_mode[dof] = int(mode)
         builder.joint_target_ke[dof] = 0.0 if arm else robot.finger_gains[0]
-        builder.joint_target_kd[dof] = robot.velocity_gain[i] if arm else robot.finger_gains[1]
+        builder.joint_target_kd[dof] = (0.0 if torque else robot.velocity_gain[i]) if arm else robot.finger_gains[1]
         builder.joint_armature[dof] = robot.motor_inertia[i] if arm else robot.finger_inertia
         if arm:
             builder.joint_effort_limit[dof] = robot.max_torque[i]
@@ -55,19 +80,29 @@ def add_robot(builder, robot):
 
 
 class Physics:
-    def __init__(self, robot, num_envs, dt, solver, device, human=None):
+    def __init__(self, robot, num_envs, dt, solver, device, human=None, objects=(), torque=False):
+        """objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques."""
         self.n, self.dt, self.device, self.arm, self.human = num_envs, dt, device, len(robot.joints), human
-        env = newton.ModelBuilder()
+        env, scene = newton.ModelBuilder(), newton.ModelBuilder()
+        env.rigid_gap = scene.rigid_gap = GAP
+        # Contacts as stiff as the step allows. Newton's default lets a held object slide 1 to 2 cm when the arm speeds up.
+        firm = replace(env.default_shape_cfg, kd=1 / dt, ke=1 / (4 * dt * dt))
+        env.default_shape_cfg = scene.default_shape_cfg = firm
         newton.solvers.SolverMuJoCo.register_custom_attributes(env)
-        self.body_names = add_robot(env, robot)
+        self.body_names = add_robot(env, robot, torque)
         self.coordinates, self.dofs = env.joint_coord_count, env.joint_dof_count  # of the robot, which comes first
         if human:
             add_human(env, human.radius[0].tolist(), human.length[0].tolist())
-        scene = newton.ModelBuilder()
+        first_object, first_speed = env.joint_coord_count, env.joint_dof_count
+        self.object_bodies = list(range(env.body_count, env.body_count + len(objects)))
+        add_objects(env, objects)
         scene.replicate(env, num_envs)
         scene.add_ground_plane()
         self.model = scene.finalize(device=device)
-        self.solver = newton.solvers.SolverMuJoCo(self.model, nconmax=solver.contacts_per_env, njmax=solver.constraints_per_env, kinematic_root_mode="mocap")
+        self.solver = newton.solvers.SolverMuJoCo(
+            self.model, nconmax=solver.contacts_per_env, njmax=solver.constraints_per_env, kinematic_root_mode="mocap", cone="elliptic",
+            impratio=10.0,
+        )  # fmt: skip  # with this cone, a friction ratio of 10 let a held cube slip 1.6 mm instead of 2.0 mm with 1
         self.observables = self.solver.observables({self.solver.ObservableKind.OVERFLOW})
         self.state, self.next_state, self.control = self.model.state(), self.model.state(), self.model.control()
 
@@ -77,17 +112,26 @@ class Physics:
         self.body_q = wp.to_torch(self.state.body_q).view(num_envs, -1, 7)
         self.body_qd = wp.to_torch(self.state.body_qd).view(num_envs, -1, 6)
         self.target_velocity = view(self.control.joint_target_qd)[:, : self.arm]
-        self.gravity = view(self.control.joint_f)
+        self.applied = view(self.control.joint_f)  # gravity compensation plus commanded torque
+        self.gravity_wp = wp.zeros_like(self.control.joint_f).reshape((num_envs, -1))
+        self.gravity = wp.to_torch(self.gravity_wp)
+        self.torque_wp = wp.zeros((num_envs, self.arm), dtype=float, device=device)
+        self.torque = wp.to_torch(self.torque_wp)
+        self.objects = view(self.state.joint_q)[:, first_object : first_object + 7 * len(objects)].view(num_envs, -1, 7)
+        self.object_speed = view(self.state.joint_qd)[:, first_speed : first_speed + 6 * len(objects)]
+        self.object_start = torch.zeros_like(self.objects)  # where the task puts them at the next reset
+        self.object_start[..., 6] = 1.0
         self.target_velocity_wp, self.qd_wp = (a.reshape((num_envs, -1))[:, : self.arm] for a in (self.control.joint_target_qd, self.state.joint_qd))
         self.drive_torque = wp.to_torch(self.solver.mjw_data.qfrc_actuator)
         self.fingers = slice(self.arm, self.arm + len(robot.finger_joints))
         self.open = robot.finger_travel
-        view(self.control.joint_target_q)[:, self.fingers] = self.open
+        self.finger_target = view(self.control.joint_target_q)[:, self.fingers]
+        self.finger_target[:] = self.open
 
         shape = (num_envs, self.model.body_count // num_envs)
         self.body_q_wp, self.next_body_q_wp = (s.body_q.reshape(shape) for s in (self.state, self.next_state))
         self.next_body_qd_wp = self.next_state.body_qd.reshape(shape)
-        self.gravity_wp = self.control.joint_f.reshape((num_envs, -1))
+        self.applied_wp = self.control.joint_f.reshape((num_envs, -1))
         self.speed_limit = wp.array([UNSTABLE * v for v in robot.max_velocity], dtype=float, device=device)
         self.broken_wp = wp.zeros(num_envs, dtype=bool, device=device)
         self.broken = wp.to_torch(self.broken_wp)
@@ -98,11 +142,14 @@ class Physics:
         wp.to_torch(self.robots)[:: self.articulations] = True
         if human:
             body = wp.to_torch(self.model.shape_body)  # -1 for the floor
-            self.human_shapes = ((body >= 0) & (body % shape[1] >= len(self.body_names))).nonzero().view(num_envs, -1)
+            local = body % shape[1]
+            people = (body >= 0) & (local >= len(self.body_names)) & (local < len(self.body_names) + human.radius.shape[1])
+            self.human_shapes = people.nonzero().view(num_envs, -1)
 
     def tick(self):
         """One physics step, from `state` to `next_state`."""
-        newton.eval_inverse_dynamics_passive(self.model, self.state, gravity_force=self.control.joint_f, mask=self.robots)
+        newton.eval_inverse_dynamics_passive(self.model, self.state, gravity_force=self.gravity_wp.flatten(), mask=self.robots)
+        wp.launch(_apply_torque, (self.n, self.dofs), inputs=[self.gravity_wp, self.torque_wp], outputs=[self.applied_wp], device=self.device)
         self.state.clear_forces()
         if self.human:
             width = self.model.joint_coord_count // self.n
@@ -115,13 +162,18 @@ class Physics:
         """Make the result of `tick` the current state. Copying keeps all views and recordings valid."""
         self.state.assign(self.next_state)
 
-    def reset(self, starting, arm_positions):
+    def reset(self, starting, arm_positions, objects=None):
+        """objects: position and orientation of every task object (N x K x 7), or None."""
         wp.to_torch(self.world_mask)[: self.n] = starting
         wp.to_torch(self.articulation_mask).view(self.n, -1)[:] = starting[:, None]
         self.solver.reset(self.state, self.world_mask, flags=0)  # clears what the solver remembers
         q = torch.cat([arm_positions, torch.full((self.n, self.coordinates - self.arm), self.open, device=self.q.device)], dim=1)
         self.q[:] = torch.where(starting[:, None], q, self.q)
         self.qd.masked_fill_(starting[:, None], 0.0)
+        self.finger_target.masked_fill_(starting[:, None], self.open)
+        if objects is not None:
+            self.objects[:] = torch.where(starting[:, None, None], objects, self.objects)
+            self.object_speed.masked_fill_(starting[:, None], 0.0)
         self.broken.masked_fill_(starting, False)
         if self.human:  # body height may be random, so the drawn capsules change size
             scale = torch.stack([self.human.radius, self.human.length / 2], dim=2)

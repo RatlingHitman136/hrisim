@@ -19,4 +19,5 @@ class JointPD(Controller):
         robot, task = observation.robot, observation.task
         self.kinematics.restart(observation.meta.just_reset, robot.joint_position)
         goal = self.kinematics.improve(task.target_position, task.target_orientation)
-        return (self.params.gain * (goal - robot.joint_position)).clamp(-self.params.max_speed, self.params.max_speed)
+        speed = (self.params.gain * (goal - robot.joint_position)).clamp(-self.params.max_speed, self.params.max_speed)
+        return speed, task.target_gripper

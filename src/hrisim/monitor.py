@@ -10,10 +10,14 @@ FREE, REACTING, STOPPED = range(3)
 @wp.kernel
 def _guard(
     stops: int, reaction: int, slowdown: float, clearance: wp.array(dtype=float), held: wp.array(dtype=bool),
-    measured: wp.array2d(dtype=float), command: wp.array2d(dtype=float), phase: wp.array(dtype=int), wait: wp.array(dtype=int),
-    braking: wp.array2d(dtype=float), count: wp.array(dtype=int), target: wp.array2d(dtype=float),
+    measured: wp.array2d(dtype=float), command: wp.array2d(dtype=float), gain: wp.array(dtype=float), limit: wp.array(dtype=float),
+    torque: int, phase: wp.array(dtype=int), wait: wp.array(dtype=int), braking: wp.array2d(dtype=float), count: wp.array(dtype=int),
+    target: wp.array2d(dtype=float),
 ):  # fmt: skip
-    """Pass the command on, or brake. Runs at the start of every physics step, with the clearance from the end of the last."""
+    """Pass the command on, or brake. Runs at the start of every physics step, with the clearance from the end of the last.
+
+    With torque commands there is no joint drive, so the brake is a damper toward the falling speed.
+    """
     env = wp.tid()
     joints = command.shape[1]
     if stops == 1 and not held[env]:
@@ -40,11 +44,16 @@ def _guard(
         target[env, j] = command[env, j]
         if phase[env] == STOPPED:
             target[env, j] = braking[env, j]
+            if torque == 1:
+                target[env, j] = wp.clamp(gain[j] * (braking[env, j] - measured[env, j]), -limit[j], limit[j])
 
 
 class Monitor:
-    def __init__(self, section, robot, physics, dt, num_envs, device):
+    def __init__(self, section, robot, physics, dt, num_envs, device, torque=False):
+        """torque: whether the command is joint torques instead of joint speeds."""
         self.n, self.device, self.physics = num_envs, device, physics
+        self.joints = [wp.array(v, dtype=float, device=device) for v in (robot.velocity_gain, robot.max_torque)] + [int(torque)]
+        self.target = physics.torque_wp if torque else physics.target_velocity_wp
         deceleration = section.joint_deceleration or robot.deceleration
         self.rules = [int(section.mode == "stop"), round(section.reaction_time_s / dt), deceleration * dt]
         zeros = lambda: wp.zeros(num_envs, dtype=int, device=device)
@@ -58,5 +67,5 @@ class Monitor:
 
     def guard(self, clearance, held):
         p = self.physics
-        wp.launch(_guard, self.n, inputs=[*self.rules, clearance, held, p.qd_wp, self.command_wp], outputs=[self.phase_wp, self.wait, self.braking,
-                  self.stops_wp, p.target_velocity_wp], device=self.device)  # fmt: skip
+        wp.launch(_guard, self.n, inputs=[*self.rules, clearance, held, p.qd_wp, self.command_wp, *self.joints], outputs=[self.phase_wp, self.wait,
+                  self.braking, self.stops_wp, self.target], device=self.device)  # fmt: skip

@@ -2,7 +2,7 @@
 
 A GPU-parallel simulator for testing how robot arms behave around zones they must not enter, including zones that move with a human.
 
-> **Status: early development.** The `reach` task works with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once. Grasping and the website follow, see the [plan](docs/plan/README.md). `hrisim` is a working name.
+> **Status: early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. The website follows, see the [plan](docs/plan/README.md). `hrisim` is a working name.
 
 ## Try it
 
@@ -13,6 +13,7 @@ uv run hrisim run examples/reach.yaml                # reach random poses
 uv run hrisim run examples/reach_zones.yaml          # the same with zones, some of which get violated
 uv run hrisim run examples/reach_human.yaml          # a person reaches into the workspace
 uv run hrisim run examples/reach_human_filter.yaml   # the same with the safety filter
+uv run hrisim run examples/pick_and_place.yaml       # move a cube; pick_and_place_osc.yaml uses torque control
 uv run pytest                                        # all tests, also without a GPU
 ```
 

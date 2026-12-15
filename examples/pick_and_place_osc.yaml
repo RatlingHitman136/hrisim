@@ -1,0 +1,14 @@
+# The same as pick_and_place.yaml, with operational-space control, which commands joint torques.
+schema: 1
+run:
+  name: pick-and-place-osc
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 3
+  episode_length_s: 15
+robot:
+  type: franka_fr3
+task:
+  type: pick_and_place
+controller:
+  type: osc

@@ -31,3 +31,6 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-15 | The CBF filter solves its problem exactly, with the method of Goldfarb and Idnani, in Warp | A simpler method that approaches the answer step by step took 8 ms and was sometimes far off; the exact one takes about 1 ms |
 | 2026-12-15 | Filters get several flat limits per link, not only the nearest point | With only the nearest one the command jumped in corners, and the arm ended up to 15 mm inside zones |
 | 2026-12-15 | The human's floor is 0.75 m below the robot by default | Robots like this one usually stand on a table |
+| 2026-12-15 | Contacts are as stiff as the physics step allows, and possible contacts are looked for only up to 1 cm | With Newton's defaults a held cube slid 15 mm, and contacts overflowed |
+| 2026-12-15 | An object counts as held while both fingers touch it, and as dropped after 0.1 s without | It needs no tuning, and no false drops showed up in 6,144 episodes |
+| 2026-12-15 | `osc` wraps Newton's operational-space controller | Newton's version is tested; the wrapper only feeds it the `model` group |

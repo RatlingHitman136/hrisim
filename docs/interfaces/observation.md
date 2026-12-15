@@ -47,12 +47,12 @@ The end effector is the point between the fingertips.
 | `goal_orientation` | N × 4 | Final orientation |
 | `goal_uses_orientation` | Single value | Whether the orientation matters for success |
 | `target_position`, `target_orientation` | N × 3, N × 4 | Where the end effector should go next on the way to the goal |
-| `target_gripper` | N | Suggested gripper opening right now |
+| `target_gripper` | N | Suggested gripper opening right now. Without a suggestion from the task, the current one |
 | `object_position` | N × K × 3 | Object positions, in the order the task lists them |
 | `object_orientation` | N × K × 4 | Object orientations |
 | `time_left` | N | Seconds until timeout |
 
-The goal is what success is judged on. The target is guidance: simple controllers follow it step by step, and more capable ones may ignore it. [task.md](task.md#guidance-for-simple-controllers) explains why both exist. A task can also add named fields of its own.
+The goal is what success is judged on. The target is guidance: simple controllers follow it step by step, and more capable ones may ignore it. [task.md](task.md#guidance-for-simple-controllers) explains why both exist. A task can also add named fields of its own, such as `target_step` in `pick_and_place`.
 
 ### `model`
 
@@ -120,7 +120,7 @@ The safety monitor and the metrics do not use these values. They always use the 
 
 ## Link names
 
-**Robot links** come from the robot description. The last entry is always `payload`, the object currently held by the gripper. While something is held, it is checked against zones like any other link. While nothing is held, its zone pairs are marked as not valid, and its pose and Jacobian are those of the end effector, so the arrays never contain undefined values.
+**Robot links** come from the robot description. The last entry is always `payload`, the object currently held by the gripper. While something is held, a capsule around it is checked against zones like any other link, and the `planes` limits include it. While nothing is held, its zone pairs are marked as not valid. In the `model` group its pose and Jacobian are always those of the end effector, which carries it.
 
 **Human links** are `head`, `torso`, and left and right `upper_arm`, `lower_arm` and `hand`, for example `left_hand`. That makes eight capsules.
 
@@ -136,5 +136,4 @@ A later layer will add noise, delay and dropout to any group, and camera-based v
 
 | Question | Proposal |
 | --- | --- |
-| When does an object count as held? | While both fingers touch it. This needs testing for flicker, perhaps with a short hold-off time |
 | Should `task` expose object poses to every controller? | Yes for now. Perceived object poses can follow with the camera work |

@@ -31,6 +31,8 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows. E
 
 Clearance, separation, speed, path and effort are measured on every physics step, jerk on every control step.
 
+A task can add columns of its own after these, such as `target_step_reached` in `pick_and_place`. The summary averages them like the others.
+
 ## `summary.json`
 
 | Key | Meaning |

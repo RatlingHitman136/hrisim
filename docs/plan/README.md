@@ -6,7 +6,7 @@ Five stages. Each one can be tested and checked on its own.
 | --- | --- | --- |
 | [1. Core](stage-1-core.md) | Run the `reach` task from a config file and get result files. | Done on 2026-12-14 |
 | [2. Safety](stage-2-safety.md) | Add the human, and measure and prevent violations. | Done on 2026-12-15 |
-| [3. Manipulation](stage-3-manipulation.md) | Pick up and place an object, using two different controllers. | Not started |
+| [3. Manipulation](stage-3-manipulation.md) | Pick up and place an object, using two different controllers. | Done on 2026-12-15 |
 | [4. Website](stage-4-website.md) | Start, stop, watch and compare runs in the browser. | Not started |
 | [5. Release](stage-5-release.md) | Someone else can install it, trust it and continue a stopped run. | Not started |
 

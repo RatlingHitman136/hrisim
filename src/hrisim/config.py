@@ -385,7 +385,7 @@ def check(raw):
     readers = [(f"filters[{i}]", found) for i, (_, found, _) in enumerate(filters)]
     if "controller" in classes:
         mode = classes["controller"].mode
-        if mode != "joint_velocity":
+        if mode not in ("joint_velocity", "joint_torque"):
             problems.append(f"controller.type: command mode '{mode}' {LATER}")
         readers.insert(0, ("controller", classes["controller"]))
         for where, found in readers[1:]:

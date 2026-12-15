@@ -16,7 +16,9 @@ def recorded(function, device):
         return function
     with wp.ScopedCapture(device=device) as capture:
         function()
-    return lambda: wp.capture_launch(capture.graph)
+    replay = lambda: wp.capture_launch(capture.graph)
+    replay.keeps = function  # and with it every array it uses. A freed array would be overwritten by later replays
+    return replay
 
 
 class ForwardKinematics:

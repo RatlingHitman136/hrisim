@@ -42,7 +42,7 @@ Save it as `my_controller.py` next to your config file and use it with `type: my
 
 ## Command modes
 
-So far only joint velocity is available. The gripper stays open.
+Joint velocity and joint torque are available, end-effector pose and joint position not yet.
 
 Every command ends up as joint torques, but by a different route. Only joint torque commands bypass the safety filter.
 
@@ -75,11 +75,13 @@ flowchart LR
 | End-effector pose | N × 7, position then orientation | Converted to joint velocities before any filter runs | Yes |
 | Joint torque | N × J | Applied directly, with gravity compensation added | No |
 
-A command also carries an optional gripper opening per environment, from 0 (closed) to 1 (open). Leaving it out keeps the last value.
+A command also carries an optional gripper opening per environment, from 0 (closed) to 1 (open). To give one, return `(command, gripper)` instead of the command alone. Leaving it out keeps the last value, and every new episode starts with the gripper open. The built-in controllers pass on the task's `target_gripper`.
 
 **The joint layer** is a built-in PD controller that turns position and velocity targets into torques at the physics rate. It also adds gravity compensation, so the arm does not sag. Its gains belong to the robot, not to the controller, so controllers using these modes share the same low-level behavior.
 
-**Torque commands exclude gravity.** The simulator adds gravity compensation, as Franka's own torque interface does. A zero torque command therefore holds the arm roughly in place instead of letting it fall.
+**Torque commands exclude gravity.** The simulator adds gravity compensation, as Franka's own torque interface does. A zero torque command therefore holds the arm in place instead of letting it fall.
+
+**Torque commands do not limit speed.** Torques beyond `max_torque` are clamped, but nothing stops a joint from turning faster than `max_velocity`, as the real robot would. In a protective stop the monitor slows each joint with a damping torque instead of the joint drive.
 
 ## Rules
 
@@ -147,11 +149,19 @@ Torque controllers such as operational-space control cannot use this filter. Com
 | Name | Mode | Purpose |
 | --- | --- | --- |
 | `joint_pd` | Joint velocity | The simplest working controller, and the one to pair with the CBF filter |
-| `osc` | Joint torque | Shows the torque path and the `model` group |
+| `osc` | Joint torque | Operational-space control. Shows the torque path and the `model` group |
 | `mppi` | Joint velocity | *Planned:* a batched predictive controller |
 | `policy` | Any | *Planned:* loads a trained policy |
 
 `joint_pd` and `osc` follow the task's end-effector and gripper target, so both can run every built-in task. `joint_pd` uses the built-in inverse kinematics to turn each new target into joint positions. It then turns the remaining position error into a velocity command, and the joint layer tracks that velocity.
+
+`osc` wraps Newton's operational-space controller and feeds it the `model` group. It pulls the end effector toward the target like a spring and keeps the elbow near the home pose without disturbing the end effector.
+
+| Setting of `osc` | Meaning | Default |
+| --- | --- | --- |
+| `stiffness` | How strongly the end effector is pulled toward the target, in 1/s². Damping is set so that it does not overshoot | 100 |
+| `posture_stiffness` | How strongly the joints are pulled toward the home pose, in 1/s² | 10 |
+| `reach` | The pull aims at a point at most this far ahead, in meters, which limits the speed | 0.05 |
 
 ## Controllers that cannot run as a batch
 

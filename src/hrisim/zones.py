@@ -97,6 +97,13 @@ class LinkShapes:
     a: wp.array(dtype=wp.vec3)
     b: wp.array(dtype=wp.vec3)
     radius: wp.array(dtype=float)
+    payload: int  # the link that stands for a held object, or -1
+    held: wp.array(dtype=bool)  # per environment: whether something is held, so that the payload counts
+
+
+@wp.func
+def unheld(links: LinkShapes, env: int, link: int) -> bool:
+    return link == links.payload and not links.held[env]
 
 
 @wp.struct
@@ -160,6 +167,8 @@ def measure_clearance(
     env, link, slot = wp.tid()
     clearance[env, link, slot] = NOT_VALID
     if zones.kind[slot] == FREE or zones.applies[slot, link] == 0 or not zones.on[env, slot] or not active(zones, slot, float(tick[env] + ahead) * dt):
+        return
+    if unheld(links, env, link):
         return
     to_zone = wp.transform_inverse(zone_pose(zones, body, env, slot)) * body_q[env, links.body[link]]
     kind, rule, size = zones.kind[slot], zones.rule[slot], zones.size[env, slot]
@@ -225,6 +234,8 @@ def find_planes(
     link = owner[capsule]
     if zones.kind[slot] == FREE or zones.applies[slot, link] == 0 or not zones.on[env, slot] or not active(zones, slot, float(tick[env]) * dt):
         return
+    if unheld(links, env, link):
+        return
     pose = zone_pose(zones, body, env, slot)
     to_zone = wp.transform_inverse(pose) * body_q[env, links.body[link]]
     a, b = wp.transform_point(to_zone, links.a[capsule]), wp.transform_point(to_zone, links.b[capsule])
@@ -284,9 +295,14 @@ def find_blocked(point: wp.array(dtype=wp.vec3), zones: ZoneSet, always: wp.arra
                 blocked[env] = slot
 
 
-def link_shapes(capsules, bodies, device):
-    """Capsules as arrays, in one group per link. `bodies` is the index of each link's body within one environment."""
+def link_shapes(capsules, bodies, device, held=None):
+    """Capsules as arrays, in one group per link. `bodies` is the index of each link's body within one environment.
+
+    held: per environment, whether the last link, the payload, holds something. None if there is never a payload.
+    """
     shapes = LinkShapes()
+    shapes.payload = len(capsules) - 1 if held is not None else -1
+    shapes.held = held if held is not None else wp.zeros(1, dtype=bool, device=device)
     flat = [c for group in capsules for c in group]
     shapes.body = wp.array(bodies, dtype=int, device=device)
     shapes.first = wp.array(np.cumsum([0] + [len(group) for group in capsules]), dtype=int, device=device)
@@ -296,14 +312,19 @@ def link_shapes(capsules, bodies, device):
 
 
 class Zones:
-    def __init__(self, section, behaviors, human, robot, bodies, num_envs, device):
-        """human: the simulated person or None. behaviors: for each zone its class and settings, or None."""
+    def __init__(self, section, behaviors, human, robot, bodies, num_envs, device, payload=None):
+        """human: the simulated person or None. behaviors: for each zone its class and settings, or None.
+
+        payload: the capsules of an object that can be held, and per environment whether it is, or None.
+        The last entry of `bodies` is then that object's body.
+        """
         slots = section.capacity
         self.names, self.device, self.human = [name for zone in section.items for name in zone.names], device, human
         # A zone around the whole human becomes one capsule zone per body link.
         items = [(zone, link) for zone in section.items for link in (HUMAN_LINKS if zone.attach_to == "human" else [zone.attach_to])]
         self.whole = [(slot, HUMAN_LINKS.index(link)) for slot, (zone, link) in enumerate(items) if zone.attach_to == "human"]
-        self.links = link_shapes([link.capsules for link in robot.links], bodies, device)
+        groups = [link.capsules for link in robot.links[:-1]] + [payload[0] if payload else robot.links[-1].capsules]
+        self.links = link_shapes(groups, bodies, device, payload[1] if payload else None)
         pad = lambda values, empty: values + [empty] * (slots - len(values))
         ints = lambda values: wp.array(np.array(values, dtype=np.int32), dtype=int, device=device)
         moving = [link.name for link in robot.links if link.name != "base"]
@@ -314,8 +335,7 @@ class Zones:
         self.set.kind = ints(pad([KINDS[zone.shape.type] if zone.shape else CAPSULE for zone, _ in items], FREE))
         self.set.rule = ints(pad([KEEP_IN if zone.rule == "keep_in" else KEEP_OUT for zone, _ in items], 0))
         self.set.follows = ints(pad([HUMAN_LINKS.index(link) if link in HUMAN_LINKS else -1 for _, link in items], -1))
-        # Nothing is held yet, so the payload never applies.
-        applies = [[link.name in (zone.links or moving) and bool(link.capsules) for link in robot.links] for zone, _ in items]
+        applies = [[link.name in (zone.links or moving) and bool(group) for link, group in zip(robot.links, groups)] for zone, _ in items]
         self.set.applies = ints(pad(applies, [False] * len(robot.links)))
         self.set.window = wp.array(np.array([list(w) + [(-1, -1)] * (widest - len(w)) for w in windows], dtype=np.float32), dtype=wp.vec2, device=device)
         self.set.on = wp.full((num_envs, slots), True, dtype=bool, device=device)
@@ -349,7 +369,7 @@ class Zones:
         self.follow_human = any(zone.attach_to != "environment" for zone in section.items)
         self.clearance_wp, self.seen_wp = (wp.full(self.shape, NOT_VALID, dtype=float, device=device) for _ in range(2))
         self.clearance, self.seen = wp.to_torch(self.clearance_wp), wp.to_torch(self.seen_wp)
-        owner = [i for i, link in enumerate(robot.links) for _ in link.capsules]
+        owner = [i for i, group in enumerate(groups) for _ in group]
         self.owner, self.per_capsule = ints(owner), 6 if any(zone.rule == "keep_in" for zone, _ in items) else 3
         self.plane_link = torch.tensor(owner, device=device).repeat_interleave(self.per_capsule)
         self.blocked_wp = wp.full(num_envs, -1, dtype=int, device=device)

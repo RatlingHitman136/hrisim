@@ -30,7 +30,7 @@ These names are used in `zones.items[].links`.
 `base`, `link_1` to `link_7`, `hand`, `left_finger`, `right_finger`, `payload`
 
 - **`base`** is bolted down. Zones ignore it unless they name it.
-- **`payload`** is always the last link. It stands for the held object and is not checked while nothing is held.
+- **`payload`** is always the last link. It stands for the held object, a capsule around it, and is not checked while nothing is held. An object counts as held while both fingers touch it.
 
 ## Link capsules
 

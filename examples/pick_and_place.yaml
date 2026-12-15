@@ -1,0 +1,14 @@
+# Move a cube to a random place on the table. pick_and_place_osc.yaml does the same with a torque controller.
+schema: 1
+run:
+  name: pick-and-place
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 3
+  episode_length_s: 15
+robot:
+  type: franka_fr3
+task:
+  type: pick_and_place
+controller:
+  type: joint_pd
