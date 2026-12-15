@@ -13,9 +13,13 @@ from hrisim import robots
 
 SHAPES = ("sphere", "capsule", "box", "half_space")
 LATER = "is described in the docs but not available yet"
-NOT_YET = {
-    "human", "run.target_precision", "output.record_env", "output.checkpoint_minutes", "monitor.reaction_time_s",
-    "monitor.joint_deceleration", "monitor.near_distance",
+NOT_YET = {"run.target_precision", "output.record_env", "output.checkpoint_minutes"}
+HUMAN_LINKS = (
+    "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
+)  # fmt: skip
+CLASSES = {
+    "task": ("hrisim.tasks", "Task"), "controller": ("hrisim.controllers", "Controller"),
+    "filter": ("hrisim.filters", "Filter"), "behavior": ("hrisim.zone_behaviors", "ZoneBehavior"),
 }  # fmt: skip
 
 
@@ -83,16 +87,24 @@ class HalfSpace(Params):
     type: Literal["half_space"]
 
 
+class Part(Params):
+    """A task, controller, filter or zone behavior: which one, and its settings."""
+
+    type: str
+    params: dict[str, Any] = {}
+
+
 class Zone(Params):
     name: str = Field(pattern=r"^[\w-]+$")
-    shape: Annotated[Sphere | Capsule | Box | HalfSpace, Field(discriminator="type")]
+    shape: Annotated[Sphere | Capsule | Box | HalfSpace, Field(discriminator="type")] | None = None
     rule: Literal["keep_out", "keep_in"] = "keep_out"
-    attach_to: Literal["environment"] = "environment"
+    attach_to: Literal["environment", "human", *HUMAN_LINKS] = "environment"
     position: Vector = [0, 0, 0]
     orientation: Annotated[list[float], Field(min_length=4, max_length=4)] = [0, 0, 0, 1]
     margin: Annotated[Setting, _at_least(0)] = 0
     active: list[tuple[Annotated[float, Field(ge=0)], Annotated[float, Field(gt=0)]]] | None = None
     links: Annotated[list[str], Field(min_length=1)] | None = None
+    behavior: Part | None = None
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, validate_default=True)
 
@@ -102,7 +114,19 @@ class Zone(Params):
             raise ValueError("orientation must not be all zeros")
         if any(start >= end for start, end in self.active or []):
             raise ValueError("each active window must end after it starts")
+        if self.attach_to == "human":
+            if self.shape or self.rule == "keep_in" or any((s.min, s.max) != (0, 0) for s in self.position):
+                raise ValueError("a zone around the whole human takes its shape and position from the body, so leave them and the rule out")
+        elif self.shape is None:
+            raise ValueError("shape is required")
+        if self.behavior and self.attach_to != "environment":
+            raise ValueError("a zone can follow the human or have a behavior, not both")
         return self
+
+    @property
+    def names(self):
+        """One zone around the whole human stands for one zone per body link."""
+        return [f"{self.name}_{link}" for link in HUMAN_LINKS] if self.attach_to == "human" else [self.name]
 
 
 class Run(Params):
@@ -119,12 +143,7 @@ class RobotSection(Params):
     start_noise: float = Field(0, ge=0)
 
 
-class TaskSection(Params):
-    type: str
-    params: dict[str, Any] = {}
-
-
-class ControllerSection(TaskSection):
+class ControllerSection(Part):
     rate_hz: int = Field(100, ge=1)
 
 
@@ -133,8 +152,32 @@ class Zones(Params):
     items: list[Zone] = []
 
 
+class Human(Params):
+    type: Literal["scripted"]
+    motion: Literal["reach", "walk_in"]
+    height: Length = 1.75
+    speed: Length
+    start_delay_s: Annotated[Setting, _at_least(0)] = 0
+    position: Vector | None = None
+    target: Vector | None = None
+    sensing_rate_hz: int = Field(25, ge=1)
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, validate_default=True)
+
+    @model_validator(mode="after")
+    def fill_in(self):
+        """What the motion chooses when the file does not say. The floor is lower than the robot, which stands on a table."""
+        fixed = lambda values: [Range(min=v, max=v) for v in values]
+        self.position = self.position or fixed((1.0, 0.0, -0.75) if self.motion == "reach" else (2.5, 0.0, -0.75))
+        self.target = self.target or fixed((0.45, 0.0, 0.4) if self.motion == "reach" else (0.8, 0.0, -0.75))
+        return self
+
+
 class Monitor(Params):
-    mode: Literal["log"] = "log"
+    mode: Literal["log", "stop", "reset"] = "log"
+    reaction_time_s: float = Field(0.1, ge=0)
+    joint_deceleration: float | None = Field(None, gt=0)
+    near_distance: float = Field(0.5, gt=0)
 
 
 class Solver(Params):
@@ -152,7 +195,7 @@ class Output(Params):
 
 
 SECTIONS = {
-    "run": Run, "robot": RobotSection, "task": TaskSection, "controller": ControllerSection, "zones": Zones,
+    "run": Run, "robot": RobotSection, "task": Part, "controller": ControllerSection, "zones": Zones,
     "monitor": Monitor, "physics": PhysicsSection, "output": Output,
 }  # fmt: skip
 REQUIRED = ("run", "robot", "task", "controller")
@@ -164,7 +207,7 @@ class Config:
 
     run: Run
     robot: RobotSection
-    task: TaskSection
+    task: Part
     controller: ControllerSection
     zones: Zones
     monitor: Monitor
@@ -174,6 +217,9 @@ class Config:
     task_params: Params
     controller_class: type
     controller_params: Params
+    human: Human | None
+    filters: list  # of (class, its checked settings), in the order in which they run
+    behaviors: list  # the same for each zone, or None
 
     @property
     def ticks(self):
@@ -189,6 +235,12 @@ class Config:
         out = {"schema": 1} | {name: getattr(self, name).model_dump(mode="json") for name in SECTIONS}
         out["task"]["params"] = self.task_params.model_dump(mode="json")
         out["controller"]["params"] = self.controller_params.model_dump(mode="json")
+        if self.human:
+            out["human"] = self.human.model_dump(mode="json")
+        out["filters"] = [{"type": part.type, "params": params.model_dump(mode="json")} for part, _, params in self.filters]
+        for zone, behavior in zip(out["zones"]["items"], self.behaviors):
+            if behavior:
+                zone["behavior"]["params"] = behavior[1].model_dump(mode="json")
         return out
 
 
@@ -216,30 +268,38 @@ def _validate(model, data, *where):
                 message = "is required"
             elif e["type"] == "string_pattern_mismatch":
                 message = "may only contain letters, digits, - and _"
-            elif place == "monitor.mode" and e["input"] in ("stop", "reset"):
-                message = f"'{e['input']}' {LATER}"
             elif place.endswith("attach_to"):
-                message = f"attaching to '{e['input']}' {LATER}"
+                message = f"unknown '{e['input']}'. Known: environment, human, {', '.join(HUMAN_LINKS)}. Task objects come later"
             problems.append(f"{place}: {message}")
         return None, problems
 
 
 def find_class(kind, name):
-    """A built-in task or controller, or your own as 'module:Class'."""
-    package = importlib.import_module(f"hrisim.{kind}s")
+    """A built-in task, controller, filter or zone behavior, or your own as 'module:Class'."""
+    package_name, base_name = CLASSES[kind]
+    package = importlib.import_module(package_name)
     if ":" in name:
         module, _, attribute = name.partition(":")
         try:
             found = getattr(importlib.import_module(module), attribute)
         except (ImportError, AttributeError) as error:
             raise ValueError(f"cannot load '{name}': {error}") from error
-        base = getattr(package, kind.capitalize())
-        if not (isinstance(found, type) and issubclass(found, base)):
-            raise ValueError(f"'{name}' is not a hrisim.{kind}s.{kind.capitalize()}")
+        if not (isinstance(found, type) and issubclass(found, getattr(package, base_name))):
+            raise ValueError(f"'{name}' is not a {package_name}.{base_name}")
         return found
     if name not in package.BUILT_IN:
         raise ValueError(f"unknown {kind} '{name}'. Built in: {', '.join(package.BUILT_IN)}. Your own: module:Class")
     return package.BUILT_IN[name]
+
+
+def _prepare(kind, part, *where):
+    """The class behind a part and its checked settings, or None, and the problems found."""
+    try:
+        found = find_class(kind, part.type)
+    except ValueError as error:
+        return None, [f"{_place(*where, 'type')}: {error}"]
+    params, problems = _validate(found.Params, part.params, *where, "params")
+    return (None if problems else (found, params)), problems
 
 
 def check(raw):
@@ -250,8 +310,8 @@ def check(raw):
     if raw.get("schema") != 1:
         problems.append("schema: must be 1")
     for name in raw:
-        if name not in SECTIONS and name != "schema" and not (name == "filters" and not raw[name]):
-            problems.append(f"{name}: {LATER if name in ('human', 'filters') else 'unknown section'}")
+        if name not in (*SECTIONS, "schema", "human", "filters"):
+            problems.append(f"{name}: unknown section")
     parts = {}
     for name, model in SECTIONS.items():
         if name in REQUIRED and raw.get(name) is None:
@@ -260,6 +320,22 @@ def check(raw):
             continue
         parts[name], found = _validate(model, raw.get(name) or {}, name)
         problems += found
+
+    human, filters = None, []
+    if raw.get("human") is not None:
+        human, found = _validate(Human, raw["human"], "human")
+        problems += found
+    if not isinstance(raw.get("filters") or [], list):
+        problems.append("filters: must be a list")
+    else:
+        for i, entry in enumerate(raw.get("filters") or []):
+            part, found = _validate(Part, entry, f"filters[{i}]")
+            problems += found
+            if part:
+                ready, found = _prepare("filter", part, f"filters[{i}]")
+                problems += found
+                if ready:
+                    filters.append((part, *ready))
 
     # Checks across sections run wherever the sections they need are valid, so one report lists everything.
     robot = None
@@ -277,13 +353,24 @@ def check(raw):
         problems.append(f"physics.rate_hz: {physics.rate_hz} is not a whole multiple of controller.rate_hz, {controller.rate_hz}")
     if run and controller and run.episode_length_s * controller.rate_hz < 1:
         problems.append("run.episode_length_s: shorter than one control step")
+    if human and controller and controller.rate_hz % human.sensing_rate_hz:
+        problems.append(f"human.sensing_rate_hz: controller.rate_hz, {controller.rate_hz}, is not a whole multiple of {human.sensing_rate_hz}")
+    behaviors = []
     if zones:
-        if len(zones.items) > zones.capacity:
-            problems.append(f"zones.items: {len(zones.items)} zones do not fit in a capacity of {zones.capacity}")
-        names = [zone.name for zone in zones.items]
+        names = [name for zone in zones.items for name in zone.names]
+        if len(names) > zones.capacity:
+            problems.append(f"zones.items: {len(names)} zones do not fit in a capacity of {zones.capacity}. The whole human counts as {len(HUMAN_LINKS)}")
+        seen = set()
         for i, zone in enumerate(zones.items):
-            if zone.name in names[:i]:
+            if seen & set(zone.names):
                 problems.append(f"zones.items[{i}].name: '{zone.name}' is used twice")
+            seen |= set(zone.names)
+            if zone.attach_to != "environment" and raw.get("human") is None:
+                problems.append(f"zones.items[{i}].attach_to: this run has no human")
+            behaviors.append(None)
+            if zone.behavior:
+                behaviors[i], found = _prepare("behavior", zone.behavior, f"zones.items[{i}].behavior")
+                problems += found
             for link in (zone.links or []) if robot else []:
                 if link not in robot.link_names:
                     problems.append(f"zones.items[{i}].links: unknown link '{link}'. Known: {', '.join(robot.link_names)}")
@@ -291,26 +378,32 @@ def check(raw):
     for kind in ("task", "controller"):
         if parts[kind] is None:
             continue
-        try:
-            classes[kind] = find_class(kind, parts[kind].type)
-        except ValueError as error:
-            problems.append(f"{kind}.type: {error}")
-            continue
-        settings[kind], found = _validate(classes[kind].Params, parts[kind].params, kind, "params")
+        ready, found = _prepare(kind, parts[kind], kind)
         problems += found
+        if ready:
+            classes[kind], settings[kind] = ready
+    readers = [(f"filters[{i}]", found) for i, (_, found, _) in enumerate(filters)]
     if "controller" in classes:
-        mode, groups = classes["controller"].mode, set(classes["controller"].groups)
+        mode = classes["controller"].mode
         if mode != "joint_velocity":
             problems.append(f"controller.type: command mode '{mode}' {LATER}")
-        for group in sorted(groups - {"meta", "robot", "task"}):
-            if group == "zones" and zones and not zones.items:
-                problems.append("controller.type: needs the 'zones' observations, but this run has no zones")
-            elif group != "zones":
-                problems.append(f"controller.type: observation group '{group}' {LATER}")
+        readers.insert(0, ("controller", classes["controller"]))
+        for where, found in readers[1:]:
+            if mode not in found.accepts:
+                problems.append(f"{where}.type: accepts {' or '.join(found.accepts)}, but gets {mode}")
+            mode = found.returns
+    missing = {"zones": zones and not zones.items, "human": raw.get("human") is None}
+    for where, found in readers:
+        for group in found.groups:
+            if missing.get(group):
+                problems.append(f"{where}.type: needs the '{group}' observations, but this run has no {group}")
+            elif group not in ("meta", "robot", "task", "zones", "human", "model"):
+                problems.append(f"{where}.type: unknown observation group '{group}'")
     if problems:
         return None, problems
     return Config(**parts, task_class=classes["task"], task_params=settings["task"],
-                  controller_class=classes["controller"], controller_params=settings["controller"]), []  # fmt: skip
+                  controller_class=classes["controller"], controller_params=settings["controller"], human=human, filters=filters,
+                  behaviors=behaviors), []  # fmt: skip
 
 
 def load(path):

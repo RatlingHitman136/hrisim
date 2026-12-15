@@ -41,7 +41,7 @@ def random_poses(n, seed=0):
 def measure(robot, items, poses, device, tick=0, dt=0.01, details=False):
     n = len(poses)
     section = make_config(zones={"capacity": max(1, len(items)), "items": items}).zones
-    zones = Zones(section, robot, [0] * len(robot.links), n, device)
+    zones = Zones(section, [None] * len(items), None, robot, [0] * len(robot.links), n, device)
     body_q = wp.array(poses[:, None], dtype=wp.transform, device=device)
     zones.measure(body_q, wp.full(n, tick, dtype=int, device=device), 0, dt)
     found = zones.clearance.cpu().numpy()
@@ -83,7 +83,7 @@ def test_clearance_matches_a_slow_exact_version(shape, rule, device):
 def test_no_other_direction_gains_clearance_faster(shape, rule, device):
     poses, step = random_poses(300, seed=1), 1e-3
     zone = {"name": "z", "shape": SHAPES[shape], "rule": rule, "position": [0, 0, 0], "orientation": [0.3, -0.5, 0.2, 0.7], "margin": 0.03}
-    before, direction, link_point, zone_point = (v[:, 0, 0] for v in measure(OneCapsule, [zone], poses, device, details=True))
+    before, direction, link_point, zone_point, _ = (v[:, 0, 0] for v in measure(OneCapsule, [zone], poses, device, details=True))
     assert np.allclose(np.linalg.norm(direction, axis=1), 1, atol=1e-4)
 
     def gain(towards):
@@ -123,14 +123,14 @@ def test_zones_apply_only_in_their_time_windows(device):
 
 
 def test_free_slots_are_not_valid(device):
-    zones = Zones(make_config().zones, FR3, [0] * 12, 2, device)
+    zones = Zones(make_config().zones, [], None, FR3, [0] * 12, 2, device)
     zones.measure(wp.array(random_poses(2)[:, None], dtype=wp.transform, device=device), wp.zeros(2, dtype=int, device=device), 0, 0.01)
     assert zones.shape == (2, 12, 16) and (zones.clearance == Z.NOT_VALID).all()
 
 
 def test_goal_inside_a_zone_is_found(device):
     late = {"name": "late", "shape": SHAPES["sphere"], "active": [[1, 2]]}
-    zones = Zones(make_config(zones={"items": [late, {**WALL, "margin": 0.1}]}).zones, FR3, [0] * 12, 3, device)
+    zones = Zones(make_config(zones={"items": [late, {**WALL, "margin": 0.1}]}).zones, [None, None], None, FR3, [0] * 12, 3, device)
     points = torch.tensor([[0.0, 0.0, 0.0], [0.6, 0.35, 0.2], [0.6, 0.35, 0.45]], device=device)
     assert zones.find_blocked(points).tolist() == [False, True, True] and zones.blocked.tolist() == [-1, 1, 1]
 

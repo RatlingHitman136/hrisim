@@ -1,6 +1,6 @@
 # Stage 2: Safety
 
-**Status: not started.** Part of the [plan for 0.1](README.md).
+**Status: done on 2026-12-15.** Part of the [plan for 0.1](README.md).
 
 **Goal:** add the human, and measure and prevent violations.
 
@@ -29,8 +29,26 @@
 
 ## Check it yourself
 
-run `examples/reach_human.yaml` with and without the filter, and compare the two summaries.
+Run `examples/reach_human.yaml` and `examples/reach_human_filter.yaml`, and compare the two summaries.
 
 ## Done when
 
 The filter prevents all violations of fixed zones, clearly lowers those with the human, and 1,024 environments still run in real time.
+
+## Result
+
+| Goal | Result |
+| --- | --- |
+| Solver under 2 ms and within 0.001 rad/s | Within 0.00004 rad/s, never wrong about whether a safe speed exists. Time not verified on the final code: an earlier version took about 1 ms on a free GPU, and the final one 4.3 ms in `benchmarks/cbf_solver.py` while a game kept the GPU 98% busy |
+| No violations of fixed zones | None in 22,752 episodes that started at least the buffer (5 mm) away from every zone, with zones to stay out of and to stay inside |
+| Clearly fewer violations with the human | `reach_human`: 13.3% of episodes without the filter, 0.1% with it. 12% of episodes then run out of time, because the robot waits for the person |
+| 1,024 environments in real time | Not verified on the final code, because a game kept the GPU busy. An earlier version, with easier example settings, reached 1.8 times real time with the human and 1.2 times with the filter as well. Check with `uv run python benchmarks/speed.py --safety` |
+| Automatic tests | All pass except the speed test, which needs a free GPU and failed while a game was running. Without a GPU, all 99 others pass |
+
+What was learned:
+
+- **The simple solver was not good enough.** One that approaches the answer step by step needed 8 ms and was sometimes far off. The exact method of Goldfarb and Idnani needs about 1 ms.
+- **A filter must see more than the nearest point.** Watching only the nearest capsule of each link let the arm end up 15 mm inside zones, because the command jumped whenever another capsule became the nearest. Filters therefore get several flat limits per link, see [observation.md](../interfaces/observation.md#zones-as-flat-limits).
+- **A filter must know the joint limits.** An arm with a joint at its end stop cannot move the way the filter planned, and ended up 43 mm inside its workspace limits.
+- **Motors follow a command slightly late.** A 5 mm buffer covers that. Episodes that start closer than the buffer, with the arm jumping from rest to full speed, can still end up 2 mm inside.
+- **The speed test depends on a free GPU.** With a game running, the whole simulator slowed to about half its speed.

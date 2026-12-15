@@ -109,9 +109,36 @@ The last two are logged, so a user can see how often a filter steps in and how o
 
 - **Accepts** joint position and joint velocity. **Returns** joint velocity. End-effector poses work too, because they have already become joint velocities by then.
 - **Position commands** are first turned into the velocity that would reach the target in one control step, limited to the robot's maximum joint speeds.
-- **What it does:** picks the joint velocity closest to the requested one that keeps clearance from shrinking too fast for every valid link and zone pair. It accounts for the zone's own motion.
+- **What it does:** picks the joint velocity closest to the requested one that keeps clearance from shrinking too fast for every valid link and zone pair: at most `approach_rate` times what is left, per second. It accounts for the zone's own motion and knows that a joint at its end stop cannot move further.
 - **When no safe velocity exists:** it commands zero velocity and reports it. Standing still is not always safe, because a moving human can still reach the robot. The safety monitor and the metrics cover that case.
-- **Main setting:** how quickly clearance may shrink as the robot nears a zone. Low values are cautious, high values allow closer and faster motion.
+- **`approach_rate`** (default 5 per second) is the main setting. Low values are cautious, high values allow closer and faster motion.
+- **`buffer`** (default 5 mm) is kept free in addition, because motors follow a command slightly late.
+
+**What you can rely on.** Zones that stand still and are always active are not violated, as long as the episode starts at least the buffer away from them. In a check during stage 2 this held in all of 22,752 episodes. It cannot hold for zones that appear around the robot, or for a person who moves toward it faster than it can get away. Where the person was last seen can also be 30 ms old, so give their zone a `margin`.
+
+### Writing your own filter
+
+```python
+import torch
+
+from hrisim.filters import Filter, Filtered
+
+
+class SlowNearZones(Filter):
+    """Slows the whole arm down when any link comes close to a zone."""
+
+    groups = ("zones",)
+
+    class Params(Filter.Params):
+        distance: float = 0.2
+
+    def apply(self, observation, command):
+        nearest = observation.zones.clearance.amin(dim=(1, 2))
+        share = (nearest / self.params.distance).clamp(0, 1)
+        return Filtered(command * share[:, None], share < 1, torch.zeros_like(share, dtype=torch.bool))
+```
+
+A filter that protects exactly, like the built-in one, needs [`zones.planes`](observation.md#zones-as-flat-limits).
 
 Torque controllers such as operational-space control cannot use this filter. Combining them is rejected when the config is checked. A torque-level filter is future work.
 

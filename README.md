@@ -2,16 +2,18 @@
 
 A GPU-parallel simulator for testing how robot arms behave around zones they must not enter, including zones that move with a human.
 
-> **Status: early development.** The core works: the `reach` task with zones, run from a config file, at about three times real time with 1,024 arms. The human, safety filters, grasping and the website follow, see the [plan](docs/plan/README.md). `hrisim` is a working name.
+> **Status: early development.** The `reach` task works with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once. Grasping and the website follow, see the [plan](docs/plan/README.md). `hrisim` is a working name.
 
 ## Try it
 
 You need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU on Linux or WSL2.
 
 ```sh
-uv run hrisim run examples/reach.yaml         # reach random poses
-uv run hrisim run examples/reach_zones.yaml   # the same with zones, some of which get violated
-uv run pytest                                 # all tests, also without a GPU
+uv run hrisim run examples/reach.yaml                # reach random poses
+uv run hrisim run examples/reach_zones.yaml          # the same with zones, some of which get violated
+uv run hrisim run examples/reach_human.yaml          # a person reaches into the workspace
+uv run hrisim run examples/reach_human_filter.yaml   # the same with the safety filter
+uv run pytest                                        # all tests, also without a GPU
 ```
 
 The first start downloads the robot and compiles the GPU code, which takes a few minutes. Results go to the `runs` folder: `episodes.csv` with one row per episode and `summary.json`.

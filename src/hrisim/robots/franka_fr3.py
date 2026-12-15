@@ -67,6 +67,7 @@ FR3 = Robot(
     upper=(2.7437, 1.7837, 2.9007, -0.1518, 2.8065, 4.5169, 3.0159),
     max_velocity=(2.62, 2.62, 2.62, 2.62, 5.26, 4.18, 5.26),
     max_torque=(87.0, 87.0, 87.0, 87.0, 12.0, 12.0, 12.0),
+    deceleration=10.0,  # rad/s², how hard every joint brakes in a protective stop
     # The robot file leaves out the motors. Without their inertia the light wrist joints chatter.
     # Values from Newton's example_robot_panda_hydro.py.
     motor_inertia=(0.3, 0.3, 0.3, 0.3, 0.11, 0.11, 0.11),

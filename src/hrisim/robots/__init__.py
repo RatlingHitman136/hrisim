@@ -23,6 +23,7 @@ class Robot:
     upper: tuple
     max_velocity: tuple
     max_torque: tuple
+    deceleration: float
     motor_inertia: tuple
     velocity_gain: tuple
     home: tuple

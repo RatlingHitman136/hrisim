@@ -1,0 +1,182 @@
+"""A simulated person made of eight capsules, and their distance to the robot. See docs/interfaces/run-config.md#human."""
+
+import torch
+import warp as wp
+
+from hrisim.config import HUMAN_LINKS
+
+wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
+
+REACH, WALK_IN = 0, 1
+FAR = 1000.0
+PAUSE = 0.5  # seconds between reaching out and pulling back
+RADII = (0.05, 0.085, 0.028, 0.024, 0.025, 0.028, 0.024, 0.025)  # all body sizes are shares of the body height
+UPPER_ARM, LOWER_ARM, HAND = 0.186, 0.146, 0.083
+Ends = wp.types.matrix((2 * len(HUMAN_LINKS), 3), float)  # both ends of every capsule
+
+
+@wp.struct
+class Body:
+    """Where every capsule is. One row per environment."""
+
+    position: wp.array2d(dtype=wp.vec3)
+    orientation: wp.array2d(dtype=wp.quat)
+    linear: wp.array2d(dtype=wp.vec3)
+    angular: wp.array2d(dtype=wp.vec3)
+
+
+@wp.struct
+class Settings:
+    height: wp.array(dtype=float)
+    speed: wp.array(dtype=float)
+    delay: wp.array(dtype=float)
+    position: wp.array(dtype=wp.vec3)
+    target: wp.array(dtype=wp.vec3)
+
+
+@wp.func
+def reach_share(time: float, distance: float, speed: float) -> float:
+    """How far out the hand is, from 0 to 1. People move smoothly, so `speed` is the highest speed on the way."""
+    duration = wp.max(1.875 * distance / speed, 1.0e-3)
+    t = wp.mod(wp.max(time, 0.0), 2.0 * (duration + PAUSE))
+    if t > duration + PAUSE:
+        t = 2.0 * duration + PAUSE - t
+    s = wp.clamp(t / duration, 0.0, 1.0)
+    return s * s * s * (10.0 + s * (6.0 * s - 15.0))
+
+
+@wp.func
+def set_arm(ends: Ends, first: int, shoulder: wp.vec3, hand: wp.vec3, outward: wp.vec3, height: float) -> Ends:
+    """Bend the elbow so that the middle of the hand is at `hand`. The hand continues straight from the lower arm."""
+    upper, lower = UPPER_ARM * height, (LOWER_ARM + 0.5 * HAND) * height
+    away = hand - shoulder
+    distance = wp.clamp(wp.length(away), wp.abs(upper - lower) + 1.0e-3, 0.999 * (upper + lower))
+    along = wp.normalize(away)
+    side = outward * 0.3 - wp.vec3(0.0, 0.0, 1.0)  # elbows point down and slightly out
+    side = wp.normalize(side - wp.dot(side, along) * along)
+    share = (upper * upper - lower * lower + distance * distance) / (2.0 * distance)
+    elbow = shoulder + share * along + wp.sqrt(wp.max(upper * upper - share * share, 0.0)) * side
+    forward = wp.normalize(shoulder + distance * along - elbow)
+    wrist = elbow + LOWER_ARM * height * forward
+    points = wp.matrix_from_rows(elbow, shoulder, elbow, wrist, wrist, wrist + HAND * height * forward)
+    for i in range(6):
+        for k in range(3):
+            ends[2 * first + i, k] = points[i, k]
+    return ends
+
+
+@wp.func
+def skeleton(motion: int, s: Settings, env: int, time: float) -> Ends:
+    """Both ends of every capsule at a moment in time."""
+    h, up, stand, target = 1.0 * s.height[env], wp.vec3(0.0, 0.0, 1.0), 1.0 * s.position[env], 1.0 * s.target[env]
+    level = wp.vec3(target[0] - stand[0], target[1] - stand[1], 0.0)
+    facing = wp.vec3(-1.0, 0.0, 0.0)
+    if wp.length(level) > 1.0e-3:
+        facing = wp.normalize(level)
+    right = wp.cross(facing, up)
+    since = time - s.delay[env]
+    if motion == WALK_IN:
+        stand = stand + wp.clamp(s.speed[env] * since, 0.0, wp.length(level)) * facing
+    ends = Ends()
+    spine = wp.vec4(0.905, 0.955, 0.56, 0.76)  # head and torso
+    for i in range(4):
+        for k in range(3):
+            ends[i, k] = stand[k] + spine[i] * h * up[k]
+    for arm in range(2):
+        outward = right
+        if arm == 0:
+            outward = -right
+        shoulder = stand + 0.818 * h * up + 0.13 * h * outward
+        hand = shoulder + 0.17 * h * facing - 0.24 * h * up
+        if motion == REACH and arm == 1:
+            longest = 0.98 * (UPPER_ARM + LOWER_ARM + 0.5 * HAND) * h
+            out = target - shoulder
+            if wp.length(out) > longest:
+                out = longest * wp.normalize(out)
+            way = shoulder + out - hand
+            hand = hand + reach_share(since, wp.length(way), s.speed[env]) * way
+        ends = set_arm(ends, 2 + 3 * arm, shoulder, hand, outward, h)
+    return ends
+
+
+@wp.func
+def turn_to(axis: wp.vec3) -> wp.quat:
+    """The shortest turn from the z axis to this axis."""
+    if axis[2] < -0.99999:
+        return wp.quat(1.0, 0.0, 0.0, 0.0)
+    return wp.normalize(wp.quat(-axis[1], axis[0], 0.0, 1.0 + axis[2]))
+
+
+@wp.kernel
+def _move(motion: int, settings: Settings, tick: wp.array(dtype=int), ahead: int, dt: float, body: Body):
+    env = wp.tid()
+    time = float(tick[env] + ahead) * dt
+    now, before = skeleton(motion, settings, env, time), skeleton(motion, settings, env, time - dt)
+    for i in range(body.position.shape[1]):
+        a, b = wp.vec3(now[2 * i, 0], now[2 * i, 1], now[2 * i, 2]), wp.vec3(now[2 * i + 1, 0], now[2 * i + 1, 1], now[2 * i + 1, 2])
+        c, d = wp.vec3(before[2 * i, 0], before[2 * i, 1], before[2 * i, 2]), wp.vec3(before[2 * i + 1, 0], before[2 * i + 1, 1], before[2 * i + 1, 2])
+        axis = wp.normalize(b - a)
+        body.position[env, i] = 0.5 * (a + b)
+        body.orientation[env, i] = turn_to(axis)
+        body.linear[env, i] = 0.5 * ((a + b) - (c + d)) / dt
+        body.angular[env, i] = wp.cross(wp.normalize(d - c), axis) / dt
+
+
+@wp.kernel
+def _separate(
+    body_q: wp.array2d(dtype=wp.transform), link_body: wp.array(dtype=int), first: wp.array(dtype=int), link_a: wp.array(dtype=wp.vec3),
+    link_b: wp.array(dtype=wp.vec3), link_radius: wp.array(dtype=float), body: Body, radius: wp.array2d(dtype=float),
+    length: wp.array2d(dtype=float), separation: wp.array(dtype=float),
+):  # fmt: skip
+    """Smallest distance between the surfaces of the robot and the body. Zero or less means contact."""
+    env = wp.tid()
+    low = float(FAR)
+    for link in range(link_body.shape[0]):
+        for c in range(first[link], first[link + 1]):
+            a = wp.transform_point(body_q[env, link_body[link]], link_a[c])
+            b = wp.transform_point(body_q[env, link_body[link]], link_b[c])
+            for i in range(radius.shape[1]):
+                half = wp.quat_rotate(body.orientation[env, i], wp.vec3(0.0, 0.0, 0.5 * length[env, i]))
+                p, q = body.position[env, i] - half, body.position[env, i] + half
+                low = wp.min(low, wp.closest_point_edge_edge(a, b, p, q, 1.0e-6)[2] - link_radius[c] - radius[env, i])
+    separation[env] = low
+
+
+def new_body(num_envs, device, links=len(HUMAN_LINKS)):
+    body = Body()
+    for name, kind in (("position", wp.vec3), ("orientation", wp.quat), ("linear", wp.vec3), ("angular", wp.vec3)):
+        setattr(body, name, wp.zeros((num_envs, links), dtype=kind, device=device))
+    return body
+
+
+class Human:
+    def __init__(self, section, num_envs, dt, device):
+        self.n, self.dt, self.device = num_envs, dt, device
+        self.motion = REACH if section.motion == "reach" else WALK_IN
+        settings = [section.height, section.speed, section.start_delay_s, *section.position, *section.target]
+        self.low = torch.tensor([s.min for s in settings], device=device)
+        self.span = torch.tensor([s.max for s in settings], device=device) - self.low
+        self.values = self.low.repeat(num_envs, 1)
+        self.settings = Settings()
+        for i, name in enumerate(("height", "speed", "delay")):
+            setattr(self.settings, name, wp.from_torch(self.values[:, i]))
+        self.settings.position, self.settings.target = (wp.from_torch(self.values[:, i : i + 3], dtype=wp.vec3) for i in (3, 6))
+        self.shares = torch.tensor(RADII, device=device), torch.tensor([0.05, 0.20, *(UPPER_ARM, LOWER_ARM, HAND) * 2], device=device)
+        self.radius, self.length = (self.values[:, :1] * share for share in self.shares)
+        self.body = new_body(num_envs, device)
+        self.separation_wp = wp.full(num_envs, FAR, dtype=float, device=device)
+        self.separation = wp.to_torch(self.separation_wp)
+
+    def reset(self, starting, random):
+        drawn = self.low + random.uniform(len(self.low)) * self.span
+        self.values[:] = torch.where(starting[:, None], drawn, self.values)
+        for size, share in zip((self.radius, self.length), self.shares):
+            size[:] = self.values[:, :1] * share
+
+    def move(self, tick, ahead):
+        """Put every capsule where it belongs at this tick. `ahead` is 1 inside a physics step, whose tick is counted afterwards."""
+        wp.launch(_move, self.n, inputs=[self.motion, self.settings, tick, ahead, self.dt], outputs=[self.body], device=self.device)
+
+    def separate(self, body_q, links):
+        shapes = [links.body, links.first, links.a, links.b, links.radius]
+        wp.launch(_separate, self.n, inputs=[body_q, *shapes, self.body, wp.from_torch(self.radius), wp.from_torch(self.length)], outputs=[self.separation_wp], device=self.device)

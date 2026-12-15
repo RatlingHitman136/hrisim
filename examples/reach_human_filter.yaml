@@ -1,0 +1,31 @@
+# The same as reach_human.yaml, with the safety filter. The two summaries show what it changes.
+schema: 1
+run:
+  name: reach-human-filter
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 5
+  episode_length_s: 15
+robot:
+  type: franka_fr3
+  start_noise: 0.2
+task:
+  type: reach
+  params: {hold_s: 2}  # stay at the goal, so that the person has time to come close
+controller:
+  type: joint_pd
+human:
+  type: scripted
+  motion: reach
+  height: {min: 1.6, max: 1.9}
+  speed: {min: 0.5, max: 1.0}
+  start_delay_s: {min: 0, max: 0.5}
+  position: [1.0, {min: -0.2, max: 0.2}, -0.75]
+  target: [{min: 0.4, max: 0.6}, {min: -0.2, max: 0.2}, {min: 0.3, max: 0.6}]
+zones:
+  items:
+    - name: person
+      attach_to: human
+      margin: 0.05
+filters:
+  - type: cbf

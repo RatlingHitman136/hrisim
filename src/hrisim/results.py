@@ -39,7 +39,8 @@ def write(folder, simulation, speed):
         out = csv.writer(file)
         first, rest = VALUES[:2], VALUES[2:]
         out.writerow(["environment", "episode", "result", *first, "violated", rest[0], "violated_zones", *rest[1:]])
-        cell = lambda name, v: "" if math.isnan(v) else int(v) if name in ("draws", "clamped_steps") else f"{v:.6g}"
+        whole = ("draws", "clamped_steps", "filtered_steps", "no_safe_command_steps", "protective_stops")
+        cell = lambda name, v: "" if math.isnan(v) else int(v) if name in whole else f"{v:.6g}"
         for env, episode in torch.cartesian_prod(*(torch.arange(k) for k in result.shape)).tolist() if result.numel() > 1 else [(0, 0)]:
             row = dict(zip(VALUES, values[env, episode].tolist()))
             hit = [names[i] for i in zone[env, episode].nonzero().flatten().tolist()]
@@ -60,7 +61,7 @@ def write(folder, simulation, speed):
             "success_rate": rate(counts["success"], n),
             "violation_rate": rate(int(zone[valid].any(1).sum()), n),
             "time_to_goal_s": average(values[result == RESULTS.index("success")][:, VALUES.index("duration_s")]),
-            **{name: average(column(name)) for name in ("violated_share", "min_clearance_m", "path_length_m", "effort_n2m2s", "rms_jerk_mps3")},
+            **{name: average(column(name)) for name in VALUES[2:]},
         },
         "zones": {name: {"violation_rate": rate(int(zone[valid][:, i].sum()), n)} for i, name in enumerate(names)},
         "warnings": [f"{share:.1%} of the episodes are invalid, which can hide difficult cases"] if share > 0.01 else [],

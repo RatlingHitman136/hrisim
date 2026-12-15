@@ -41,8 +41,25 @@ def test_mistakes_across_sections():
 
 
 def test_documented_features_that_are_not_ready_say_so():
-    found = problems(human={"type": "scripted"}, monitor={"mode": "stop"}, filters=[{"type": "cbf"}], output={"record_env": 0})
-    assert len(found) == 4 and all("not available yet" in p for p in found), found
+    found = problems(run={"target_precision": 0.1}, output={"record_env": 0, "checkpoint_minutes": 5})
+    assert len(found) == 3 and all("not available yet" in p for p in found), found
+
+
+def test_mistakes_about_the_human_and_filters():
+    human = {"type": "scripted", "motion": "reach", "speed": 0.5}
+    person = {"name": "person", "attach_to": "human"}
+    assert "this run has no human" in problems(zones={"items": [person]})[0]
+    assert "counts as 8" in problems(human=human, zones={"capacity": 7, "items": [person]})[0]
+    assert "leave them and the rule out" in problems(human=human, zones={"items": [{**person, "shape": WALL["shape"]}]})[0]
+    assert "shape is required" in problems(zones={"items": [{"name": "nothing"}]})[0]
+    assert "unknown 'left_foot'" in problems(human=human, zones={"items": [{**WALL, "attach_to": "left_foot"}]})[0]
+    assert "not a whole multiple of 30" in problems(human={**human, "sensing_rate_hz": 30})[0]
+    assert {p.split(":")[0] for p in problems(human={"type": "scripted", "motion": "dance"})} == {"human.motion", "human.speed"}
+    assert "this run has no zones" in problems(filters=[{"type": "cbf"}])[0]
+    assert problems(filters=[{"type": "cbf", "params": {"rate": 1}}], zones={"items": [WALL]}) == ["filters[0].params.rate: unknown key"]
+    assert problems(filters={"type": "cbf"}) == ["filters: must be a list"]
+    behaving = {**WALL, "behavior": {"type": "back_and_forth", "params": {"travel": [1, 0, 0]}}}
+    assert problems(zones={"items": [behaving]}) == ["zones.items[0].behavior.params.speed: is required"]
 
 
 def test_missing_sections_and_empty_files():
@@ -58,7 +75,11 @@ def test_numbers_may_be_random_ranges():
 
 
 def test_resolved_config_describes_the_same_run(tmp_path):
-    config = make_config(zones={"items": [WALL]})
+    moving = {**WALL, "name": "moving", "behavior": {"type": "back_and_forth", "params": {"travel": [0, 1, 0], "speed": 0.5}}}
+    config = make_config(
+        zones={"items": [WALL, moving, {"name": "person", "attach_to": "human"}]}, filters=[{"type": "cbf"}],
+        human={"type": "scripted", "motion": "walk_in", "speed": {"min": 0.5, "max": 1}},
+    )  # fmt: skip
     file = tmp_path / "resolved.yaml"
     file.write_text(yaml.safe_dump(config.resolved()))
     assert load(file).resolved() == config.resolved()

@@ -13,6 +13,7 @@ A robot description says what the simulator needs to know about an arm beyond it
 | `joints` | Arm joints, in order. Every array of joint values uses this order | 7 joints |
 | `lower`, `upper` | Joint limits | From the URDF |
 | `max_velocity`, `max_torque` | Commands beyond these are clamped | From the URDF |
+| `deceleration` | How hard each joint brakes in a protective stop, in rad/s² | 10 |
 | `motor_inertia` | Inertia of each motor, seen at its joint | 0.3 for joints 1 to 4, 0.11 for 5 to 7 |
 | `velocity_gain` | How strongly each joint corrects its speed | 100 for joints 1 to 4, 30 for 5 to 7 |
 | `home` | Joint positions at reset, unless the config says otherwise | Gripper pointing down |

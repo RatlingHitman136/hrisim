@@ -43,7 +43,7 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 | --- | --- | --- |
 | Physics | Moves the robot and objects, reports unstable environments | Solver, robot import, contact overflow flags* |
 | Joint layer | Turns commands into torques, adds gravity compensation, brakes when the monitor says so | Joint drives, gravity torques* |
-| Human | Calculates the motion of the eight body capsules | Nothing |
+| Human | Calculates the motion of the eight body capsules and their distance to the robot | Nothing |
 | Zones | Measures clearance for every link and zone | Some distance functions |
 | Safety monitor | Detects violations, then logs, stops or resets | Nothing |
 | Counters | Add up the metrics of each episode on the GPU | Nothing |

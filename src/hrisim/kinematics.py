@@ -21,14 +21,14 @@ def recorded(function, device):
 
 class ForwardKinematics:
     def __init__(self, physics, end_effector):
-        self.model, self.body, self.arm = physics.model, physics.body_names.index(end_effector), physics.arm
-        self.state = self.model.state()
-        self.q = torch.zeros_like(physics.q)
+        self.physics, self.body = physics, physics.body_names.index(end_effector)
+        self.state = physics.model.state()
+        self.q = wp.to_torch(self.state.joint_q).view(physics.n, -1)
 
     def __call__(self, joint_position):
         """Positions (N x 3) and orientations (N x 4) of the end effector."""
-        self.q[:, : self.arm] = joint_position
-        newton.eval_fk(self.model, wp.from_torch(self.q.flatten()), self.state.joint_qd, self.state)
+        self.q[:, : self.physics.arm] = joint_position
+        newton.eval_fk(self.physics.model, self.state.joint_q, self.state.joint_qd, self.state, mask=self.physics.robots)
         pose = wp.to_torch(self.state.body_q).view(len(self.q), -1, 7)[:, self.body]
         return pose[:, :3].clone(), pose[:, 3:].clone()
 

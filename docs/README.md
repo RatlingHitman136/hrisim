@@ -5,7 +5,7 @@ For a general description of the project, see the [main README](../README.md).
 | Document | What it covers | Status |
 | --- | --- | --- |
 | [Architecture](architecture.md) | All blocks and layers, the information flow, the website, live data, results | Draft |
-| [Plan for 0.1](plan/README.md) | The five stages: what is built, how it is tested, when it is done | Stage 1 done |
+| [Plan for 0.1](plan/README.md) | The five stages: what is built, how it is tested, when it is done | Stages 1 and 2 done |
 | [First test](first-test.md) | Speed, checks and lessons from the prototype | Done |
 | [Public interfaces](interfaces/README.md) | What is public, shared conventions, the order of one control step, stability rules | Draft |
 | [Run config](interfaces/run-config.md) | The file that describes a run | Draft |

@@ -11,7 +11,7 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows. E
 | Column | Meaning |
 | --- | --- |
 | `environment`, `episode` | Both start at 0 |
-| `result` | `success`, `failure`, `timeout` or `invalid`. See [how an episode ends](README.md#how-an-episode-ends) |
+| `result` | `success`, `failure`, `violation`, `timeout` or `invalid`. `violation` needs the monitor's `reset` mode. See [how an episode ends](README.md#how-an-episode-ends) |
 | `draws` | Random draws needed to get a fair start. 1 means the first was fine |
 | `duration_s` | Simulated time from start to end |
 | `violated` | 1 if any zone was violated, otherwise 0 |
@@ -19,12 +19,17 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows. E
 | `violated_zones` | Names of the violated zones, separated by `;` |
 | `min_clearance_m` | Smallest clearance. Negative means violated. Empty if no zone applied |
 | `speed_in_violation_mps` | Highest end-effector speed during a violation. Empty if there was none |
+| `min_separation_m` | Smallest distance between the surfaces of robot and human. Zero or less means contact. Empty without a human |
+| `speed_near_human_mps` | Highest end-effector speed while the human was closer than `monitor.near_distance`. Empty if they never were |
 | `path_length_m` | Distance the end effector traveled |
 | `effort_n2m2s` | Squared joint torques, summed over the joints and over time |
 | `rms_jerk_mps3` | Root mean square jerk of the end effector. Lower is smoother |
 | `clamped_steps` | Control steps in which the command was beyond the robot's limits |
+| `filtered_steps` | Control steps in which a filter changed the command |
+| `no_safe_command_steps` | Control steps in which a filter found no safe command |
+| `protective_stops` | How often the monitor stopped the robot |
 
-Clearance, speed, path and effort are measured on every physics step, jerk on every control step.
+Clearance, separation, speed, path and effort are measured on every physics step, jerk on every control step.
 
 ## `summary.json`
 
@@ -45,10 +50,6 @@ Each metric has a `value`, the ends of its 95% confidence interval (`low`, `high
 | --- | --- |
 | `success_rate`, `violation_rate` | All valid episodes |
 | `time_to_goal_s` | Successful episodes |
-| `violated_share`, `min_clearance_m`, `path_length_m`, `effort_n2m2s`, `rms_jerk_mps3` | Average over all valid episodes that have the value |
+| Every other number in `episodes.csv` under the same name, such as `min_separation_m` or `filtered_steps` | Average over all valid episodes that have the value |
 
 Rates use the Wilson interval, which stays sensible near 0% and 100%. Averages use the mean plus or minus 1.96 standard errors.
-
-## Comes later
-
-With the human: smallest separation, robot speed near the human, and protective stops. With the safety monitor: the result `violation`.

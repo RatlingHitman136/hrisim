@@ -27,6 +27,17 @@ In the config, a zone looks like this:
   links: [hand, left_finger, right_finger]
 ```
 
+To protect a person, attach a zone to them. `human` covers the whole body, and a body link such as `right_hand` carries any shape:
+
+```yaml
+- name: person
+  attach_to: human           # shape and position come from the body
+  margin: 0.05
+- name: bubble
+  attach_to: right_hand
+  shape: {type: sphere, radius: 0.3}
+```
+
 The other shapes are `{type: capsule, radius: …, length: …}`, `{type: box, size: [x, y, z]}` and `{type: half_space}`.
 
 The fixed base is left out by default because it can never move out of a zone. Leaving out further links is useful too, for example when a hand has to reach into an area that the elbow must avoid.
@@ -46,9 +57,9 @@ The fixed base is left out by default because it can never move out of a zone. L
 
 - **The environment:** the zone stays still.
 - **A human link,** such as `right_hand`: the zone follows it.
-- **A task object,** by name: the zone follows it.
+- **A task object,** by name: the zone follows it. *Not available yet.*
 
-To protect the whole human, the config accepts `human` as a shortcut. It creates one capsule zone per body link, matching that link's size, so it uses eight slots.
+To protect the whole human, the config accepts `human` as a shortcut. It creates one capsule zone per body link, matching that link's size, so it uses eight slots. In the results they are called `person_head`, `person_right_hand` and so on.
 
 ### Margins that depend on speed
 
@@ -108,6 +119,30 @@ A zone behavior controls how one zone moves or changes, for example a zone that 
 | `reset` | No | Prepares environments that start a new episode |
 
 `update` runs once per control step. Between calls, the simulator keeps moving the zone at the velocity you set, so the zone stays smooth at the physics rate. If the velocity does not match the motion, the zone will jump at each control step and the CBF filter will react to the wrong speed.
+
+This is a complete behavior, a zone that grows for as long as the episode lasts:
+
+```python
+from hrisim.zone_behaviors import ZoneBehavior
+
+
+class Grows(ZoneBehavior):
+    class Params(ZoneBehavior.Params):
+        rate: float = 0.01  # meters per second
+
+    def update(self, zone, time):
+        zone.margin[:] = self.params.rate * time
+```
+
+`zone` has the tensors `position`, `orientation`, `velocity`, `spin` (angular velocity), `margin` and `on`, one row per environment. Write to them in place. In the config, name your class like a controller:
+
+```yaml
+  behavior:
+    type: my_zones:Grows
+    params: {rate: 0.02}
+```
+
+One behavior is built in: `back_and_forth` moves a zone along `travel`, given as `[x, y, z]` in meters, and back again at `speed`. A zone can follow the human or have a behavior, but not both.
 
 New **shapes** are not an extension point yet, since each one needs its own GPU distance calculation.
 

@@ -6,6 +6,9 @@ import torch
 import warp as wp
 from newton.geometry import sdf_box, sdf_capsule
 
+from hrisim.config import HUMAN_LINKS, Range
+from hrisim.human import Body, new_body
+
 FREE, SPHERE, CAPSULE, BOX, HALF_SPACE = -1, 0, 1, 2, 3
 KINDS = {"sphere": SPHERE, "capsule": CAPSULE, "box": BOX, "half_space": HALF_SPACE}
 KEEP_OUT, KEEP_IN = 0, 1
@@ -100,12 +103,45 @@ class LinkShapes:
 class ZoneSet:
     kind: wp.array(dtype=int)
     rule: wp.array(dtype=int)
-    turn: wp.array(dtype=wp.quat)
+    follows: wp.array(dtype=int)  # body link that the zone moves with, or -1
     applies: wp.array2d(dtype=int)  # slot, link
     window: wp.array2d(dtype=wp.vec2)  # slot, window: active from, until
     size: wp.array2d(dtype=wp.vec3)  # environment, slot
     position: wp.array2d(dtype=wp.vec3)
+    turn: wp.array2d(dtype=wp.quat)
     margin: wp.array2d(dtype=float)
+    velocity: wp.array2d(dtype=wp.vec3)  # only zones with a behavior move by themselves
+    spin: wp.array2d(dtype=wp.vec3)
+    on: wp.array2d(dtype=bool)
+
+
+@wp.func
+def zone_pose(zones: ZoneSet, body: Body, env: int, slot: int) -> wp.transform:
+    pose, link = wp.transform(zones.position[env, slot], zones.turn[env, slot]), zones.follows[slot]
+    if link >= 0:
+        return wp.transform(body.position[env, link], body.orientation[env, link]) * pose
+    return pose
+
+
+@wp.func
+def zone_velocity(zones: ZoneSet, body: Body, env: int, slot: int, point: wp.vec3) -> wp.vec3:
+    """Velocity of the part of the zone that is at this point."""
+    link = zones.follows[slot]
+    if link >= 0:
+        return body.linear[env, link] + wp.cross(body.angular[env, link], point - body.position[env, link])
+    return zones.velocity[env, slot] + wp.cross(zones.spin[env, slot], point - zones.position[env, slot])
+
+
+@wp.kernel
+def carry_on(zones: ZoneSet, moves: wp.array(dtype=int), held: wp.array(dtype=bool), dt: float):
+    """Zones with a behavior keep moving at the velocity it set, so they stay smooth between two control steps."""
+    env, k = wp.tid()
+    if held[env]:
+        return
+    slot = moves[k]
+    zones.position[env, slot] += zones.velocity[env, slot] * dt
+    q, w = zones.turn[env, slot], zones.spin[env, slot]
+    zones.turn[env, slot] = wp.normalize(q + 0.5 * dt * wp.quat(w, 0.0) * q)
 
 
 @wp.func
@@ -118,14 +154,14 @@ def active(zones: ZoneSet, slot: int, time: float) -> bool:
 
 @wp.kernel
 def measure_clearance(
-    body_q: wp.array2d(dtype=wp.transform), links: LinkShapes, zones: ZoneSet, tick: wp.array(dtype=int), ahead: int, dt: float,
+    body_q: wp.array2d(dtype=wp.transform), links: LinkShapes, zones: ZoneSet, body: Body, tick: wp.array(dtype=int), ahead: int, dt: float,
     clearance: wp.array3d(dtype=float),
 ):  # fmt: skip
     env, link, slot = wp.tid()
     clearance[env, link, slot] = NOT_VALID
-    if zones.kind[slot] == FREE or zones.applies[slot, link] == 0 or not active(zones, slot, float(tick[env] + ahead) * dt):
+    if zones.kind[slot] == FREE or zones.applies[slot, link] == 0 or not zones.on[env, slot] or not active(zones, slot, float(tick[env] + ahead) * dt):
         return
-    to_zone = wp.transform_inverse(wp.transform(zones.position[env, slot], zones.turn[slot])) * body_q[env, links.body[link]]
+    to_zone = wp.transform_inverse(zone_pose(zones, body, env, slot)) * body_q[env, links.body[link]]
     kind, rule, size = zones.kind[slot], zones.rule[slot], zones.size[env, slot]
     low = float(NOT_VALID)
     for c in range(links.first[link], links.first[link + 1]):
@@ -139,19 +175,21 @@ def measure_clearance(
 
 @wp.kernel
 def measure_details(
-    body_q: wp.array2d(dtype=wp.transform), links: LinkShapes, zones: ZoneSet, clearance: wp.array3d(dtype=float),
+    body_q: wp.array2d(dtype=wp.transform), links: LinkShapes, zones: ZoneSet, body: Body, clearance: wp.array3d(dtype=float),
     direction: wp.array3d(dtype=wp.vec3), link_point: wp.array3d(dtype=wp.vec3), zone_point: wp.array3d(dtype=wp.vec3),
+    velocity: wp.array3d(dtype=wp.vec3),
 ):  # fmt: skip
     """Direction and closest points, which only controllers need."""
     env, link, slot = wp.tid()
     direction[env, link, slot] = wp.vec3(0.0, 0.0, 1.0)
-    body = body_q[env, links.body[link]]
-    link_point[env, link, slot] = wp.transform_get_translation(body)
-    zone_point[env, link, slot] = wp.transform_get_translation(body)
+    link_pose = body_q[env, links.body[link]]
+    link_point[env, link, slot] = wp.transform_get_translation(link_pose)
+    zone_point[env, link, slot] = wp.transform_get_translation(link_pose)
+    velocity[env, link, slot] = wp.vec3()
     if clearance[env, link, slot] >= NOT_VALID:
         return
-    pose = wp.transform(zones.position[env, slot], zones.turn[slot])
-    to_zone = wp.transform_inverse(pose) * body
+    pose = zone_pose(zones, body, env, slot)
+    to_zone = wp.transform_inverse(pose) * link_pose
     kind, rule, size = zones.kind[slot], zones.rule[slot], zones.size[env, slot]
     best, at, radius, fastest, sign = float(1.0e9), wp.vec3(), float(0.0), wp.vec3(), 1.0
     if rule == KEEP_IN:
@@ -166,25 +204,89 @@ def measure_details(
     direction[env, link, slot] = wp.transform_vector(pose, fastest)
     away = sign * zone_outward(kind, size, at)
     link_point[env, link, slot] = wp.transform_point(pose, at - away * radius)
-    zone_point[env, link, slot] = wp.transform_point(pose, at - away * (best + radius))
+    there = wp.transform_point(pose, at - away * (best + radius))
+    zone_point[env, link, slot] = there
+    velocity[env, link, slot] = zone_velocity(zones, body, env, slot, there)
+
+
+@wp.kernel
+def find_planes(
+    body_q: wp.array2d(dtype=wp.transform), links: LinkShapes, owner: wp.array(dtype=int), zones: ZoneSet, body: Body,
+    tick: wp.array(dtype=int), dt: float, per_capsule: int, clearance: wp.array3d(dtype=float), direction: wp.array3d(dtype=wp.vec3),
+    link_point: wp.array3d(dtype=wp.vec3), velocity: wp.array3d(dtype=wp.vec3),
+):  # fmt: skip
+    """Every flat limit around each capsule, not only the nearest one. Several can matter at once, such as in a corner."""
+    env, capsule, slot = wp.tid()
+    for k in range(per_capsule):
+        clearance[env, per_capsule * capsule + k, slot] = NOT_VALID
+        direction[env, per_capsule * capsule + k, slot] = wp.vec3(0.0, 0.0, 1.0)
+        link_point[env, per_capsule * capsule + k, slot] = wp.vec3()
+        velocity[env, per_capsule * capsule + k, slot] = wp.vec3()
+    link = owner[capsule]
+    if zones.kind[slot] == FREE or zones.applies[slot, link] == 0 or not zones.on[env, slot] or not active(zones, slot, float(tick[env]) * dt):
+        return
+    pose = zone_pose(zones, body, env, slot)
+    to_zone = wp.transform_inverse(pose) * body_q[env, links.body[link]]
+    a, b = wp.transform_point(to_zone, links.a[capsule]), wp.transform_point(to_zone, links.b[capsule])
+    kind, size, radius = zones.kind[slot], 1.0 * zones.size[env, slot], 1.0 * links.radius[capsule]
+    taken = radius + zones.margin[env, slot]
+    first = per_capsule * capsule
+    if zones.rule[slot] == KEEP_IN:
+        for e in range(2):  # inside a convex shape only the two ends can touch it
+            p = 1.0 * a
+            if e == 1:
+                p = 1.0 * b
+            for axis in range(3):  # for a box, the nearer wall along every axis
+                inward = -zone_outward(kind, size, p)
+                room = -zone_distance(kind, size, p)
+                if kind == BOX:
+                    side = 1.0
+                    if p[axis] < 0.0:
+                        side = -1.0
+                    inward = wp.vec3()
+                    inward[axis] = -side
+                    room = 0.5 * size[axis] - side * p[axis]
+                elif axis > 0:
+                    continue
+                at = first + 3 * e + axis
+                clearance[env, at, slot] = room - taken
+                direction[env, at, slot] = wp.transform_vector(pose, inward)
+                link_point[env, at, slot] = wp.transform_point(pose, p - radius * inward)
+                velocity[env, at, slot] = zone_velocity(zones, body, env, slot, wp.transform_point(pose, p - room * inward))
+        return
+    share = critical_share(kind, KEEP_OUT, size, a, b)
+    nearest, away = a + share * (b - a), steepest(kind, size, a, b, share)
+    room = zone_distance(kind, size, nearest)
+    moving = zone_velocity(zones, body, env, slot, wp.transform_point(pose, nearest - room * zone_outward(kind, size, nearest)))
+    for k in range(3):  # the nearest point and both ends, which a capsule lying flat against a surface needs
+        p = 1.0 * nearest
+        if k == 1:
+            p = 1.0 * a
+        if k == 2:
+            p = 1.0 * b
+        # The shape lies entirely behind the plane at its nearest point, so an end is at least this far away.
+        clearance[env, first + k, slot] = room - taken + wp.max(wp.dot(p - nearest, away), 0.0)
+        direction[env, first + k, slot] = wp.transform_vector(pose, away)
+        link_point[env, first + k, slot] = wp.transform_point(pose, p - radius * away)
+        velocity[env, first + k, slot] = moving
 
 
 @wp.kernel
 def find_blocked(point: wp.array(dtype=wp.vec3), zones: ZoneSet, always: wp.array(dtype=int), blocked: wp.array(dtype=int)):
-    """Which zone, if any, makes a point unreachable: a keep-out zone that is always active. -1 if none."""
+    """Which zone, if any, makes a point unreachable: a keep-out zone that stands still and is always active. -1 if none."""
     env = wp.tid()
     blocked[env] = -1
     for slot in range(zones.kind.shape[0]):
         if always[slot] == 1:
-            pose = wp.transform(zones.position[env, slot], zones.turn[slot])
+            pose = wp.transform(zones.position[env, slot], zones.turn[env, slot])
             p = wp.transform_point(wp.transform_inverse(pose), point[env])
             if zone_distance(zones.kind[slot], zones.size[env, slot], p) < zones.margin[env, slot]:
                 blocked[env] = slot
 
 
-def link_shapes(robot, bodies, device):
-    """The link capsules as arrays. `bodies` is the index of each link's body within one environment."""
-    shapes, capsules = LinkShapes(), [link.capsules for link in robot.links]
+def link_shapes(capsules, bodies, device):
+    """Capsules as arrays, in one group per link. `bodies` is the index of each link's body within one environment."""
+    shapes = LinkShapes()
     flat = [c for group in capsules for c in group]
     shapes.body = wp.array(bodies, dtype=int, device=device)
     shapes.first = wp.array(np.cumsum([0] + [len(group) for group in capsules]), dtype=int, device=device)
@@ -194,29 +296,35 @@ def link_shapes(robot, bodies, device):
 
 
 class Zones:
-    def __init__(self, section, robot, bodies, num_envs, device):
-        items, slots = section.items, section.capacity
-        self.names, self.device = [zone.name for zone in items], device
-        self.links = link_shapes(robot, bodies, device)
+    def __init__(self, section, behaviors, human, robot, bodies, num_envs, device):
+        """human: the simulated person or None. behaviors: for each zone its class and settings, or None."""
+        slots = section.capacity
+        self.names, self.device, self.human = [name for zone in section.items for name in zone.names], device, human
+        # A zone around the whole human becomes one capsule zone per body link.
+        items = [(zone, link) for zone in section.items for link in (HUMAN_LINKS if zone.attach_to == "human" else [zone.attach_to])]
+        self.whole = [(slot, HUMAN_LINKS.index(link)) for slot, (zone, link) in enumerate(items) if zone.attach_to == "human"]
+        self.links = link_shapes([link.capsules for link in robot.links], bodies, device)
         pad = lambda values, empty: values + [empty] * (slots - len(values))
+        ints = lambda values: wp.array(np.array(values, dtype=np.int32), dtype=int, device=device)
         moving = [link.name for link in robot.links if link.name != "base"]
-        windows = pad([zone.active if zone.active is not None else [(0, 1e9)] for zone in items], [])
+        windows = pad([zone.active if zone.active is not None else [(0, 1e9)] for zone, _ in items], [])
         widest = max(1, *(len(w) for w in windows))
-        turns = [np.array(zone.orientation) / np.linalg.norm(zone.orientation) for zone in items]
 
         self.set = ZoneSet()
-        self.set.kind = wp.array(pad([KINDS[zone.shape.type] for zone in items], FREE), dtype=int, device=device)
-        self.set.rule = wp.array(pad([KEEP_IN if zone.rule == "keep_in" else KEEP_OUT for zone in items], 0), dtype=int, device=device)
-        self.set.turn = wp.array(np.array(pad(turns, [0, 0, 0, 1]), dtype=np.float32), dtype=wp.quat, device=device)
+        self.set.kind = ints(pad([KINDS[zone.shape.type] if zone.shape else CAPSULE for zone, _ in items], FREE))
+        self.set.rule = ints(pad([KEEP_IN if zone.rule == "keep_in" else KEEP_OUT for zone, _ in items], 0))
+        self.set.follows = ints(pad([HUMAN_LINKS.index(link) if link in HUMAN_LINKS else -1 for _, link in items], -1))
         # Nothing is held yet, so the payload never applies.
-        applies = [[link.name in (zone.links or moving) and bool(link.capsules) for link in robot.links] for zone in items]
-        self.set.applies = wp.array(np.array(pad(applies, [False] * len(robot.links)), dtype=np.int32), dtype=int, device=device)
+        applies = [[link.name in (zone.links or moving) and bool(link.capsules) for link in robot.links] for zone, _ in items]
+        self.set.applies = ints(pad(applies, [False] * len(robot.links)))
         self.set.window = wp.array(np.array([list(w) + [(-1, -1)] * (widest - len(w)) for w in windows], dtype=np.float32), dtype=wp.vec2, device=device)
-        always = [zone.rule == "keep_out" and zone.active is None for zone in items]
-        self.always = wp.array(np.array(pad(always, False), dtype=np.int32), dtype=int, device=device)
+        self.set.on = wp.full((num_envs, slots), True, dtype=bool, device=device)
+        behaving = {slot: behaviors[section.items.index(zone)] for slot, (zone, _) in enumerate(items) if zone.behavior}
+        always = [zone.rule == "keep_out" and zone.active is None and zone.attach_to == "environment" and not zone.behavior for zone, _ in items]
+        self.always = ints(pad(always, False))
 
         # Sizes, positions and margins may be random, so they are kept for each environment.
-        settings = [self._sizes(zone.shape) + zone.position + [zone.margin] for zone in items]
+        settings = [self._sizes(zone.shape) + zone.position + [zone.margin] for zone, _ in items]
         bounds = np.zeros((2, slots, 7), dtype=np.float32)
         for i, row in enumerate(settings):
             bounds[:, i] = [[s.min for s in row], [s.max for s in row]]
@@ -225,34 +333,82 @@ class Zones:
         self.values = self.low.repeat(num_envs, 1, 1)
         self.set.size, self.set.position = (wp.from_torch(self.values[:, :, i : i + 3], dtype=wp.vec3) for i in (0, 3))
         self.set.margin = wp.from_torch(self.values[:, :, 6])
+        turns = pad([np.array(zone.orientation) / np.linalg.norm(zone.orientation) for zone, _ in items], [0, 0, 0, 1])
+        self.first_turn = torch.tensor(np.array(turns, dtype=np.float32), device=device)
+        self.set.turn = wp.zeros((num_envs, slots), dtype=wp.quat, device=device)
+        wp.to_torch(self.set.turn)[:] = self.first_turn
+        self.set.velocity, self.set.spin = (wp.zeros((num_envs, slots), dtype=wp.vec3, device=device) for _ in range(2))
+        self.moves = ints(list(behaving) or [0])
+        self.behaviors = []
+        for slot, (found, params) in behaving.items():
+            zone = ZoneView(self, slot)
+            self.behaviors.append((found(params), zone))
+
         self.shape = (num_envs, len(robot.links), slots)
-        self.clearance_wp = wp.full(self.shape, NOT_VALID, dtype=float, device=device)
-        self.clearance = wp.to_torch(self.clearance_wp)
+        self.body = human.body if human else new_body(1, device, 1)  # never read if no zone follows the human
+        self.follow_human = any(zone.attach_to != "environment" for zone in section.items)
+        self.clearance_wp, self.seen_wp = (wp.full(self.shape, NOT_VALID, dtype=float, device=device) for _ in range(2))
+        self.clearance, self.seen = wp.to_torch(self.clearance_wp), wp.to_torch(self.seen_wp)
+        owner = [i for i, link in enumerate(robot.links) for _ in link.capsules]
+        self.owner, self.per_capsule = ints(owner), 6 if any(zone.rule == "keep_in" for zone, _ in items) else 3
+        self.plane_link = torch.tensor(owner, device=device).repeat_interleave(self.per_capsule)
         self.blocked_wp = wp.full(num_envs, -1, dtype=int, device=device)
         self.blocked = wp.to_torch(self.blocked_wp)
 
     @staticmethod
     def _sizes(shape):
-        from hrisim.config import Range
-
         zero = Range(min=0, max=0)
-        return {"sphere": lambda: [shape.radius, zero, zero], "capsule": lambda: [shape.radius, shape.length, zero],
-                "box": lambda: list(shape.size), "half_space": lambda: [zero] * 3}[shape.type]()  # fmt: skip
+        if shape is None or shape.type == "half_space":
+            return [zero] * 3
+        return {"sphere": lambda: [shape.radius, zero, zero], "capsule": lambda: [shape.radius, shape.length, zero], "box": lambda: list(shape.size)}[shape.type]()
 
-    def reset(self, starting, random):
-        if self.random:
+    def reset(self, starting, random, time):
+        if self.random or self.behaviors:
             drawn = self.low + random.uniform(self.low.numel()).view(len(starting), *self.low.shape) * self.span
             self.values[:] = torch.where(starting[:, None, None], drawn, self.values)
+        for slot, link in self.whole:
+            self.values[:, slot, 0], self.values[:, slot, 1] = self.human.radius[:, link], self.human.length[:, link]
+        for behavior, zone in self.behaviors:
+            zone.orientation[:] = torch.where(starting[:, None], self.first_turn[zone.slot], zone.orientation)
+            behavior.reset(starting, zone)
+            behavior.update(zone, time)
 
-    def measure(self, body_q, tick, ahead, dt):
-        """Clearance of every link and zone. `ahead` is 1 inside a physics step, whose tick is counted afterwards."""
-        wp.launch(measure_clearance, self.shape, inputs=[body_q, self.links, self.set, tick, ahead, dt], outputs=[self.clearance_wp], device=self.device)
+    def move(self, held, dt):
+        if self.behaviors:
+            wp.launch(carry_on, (self.shape[0], len(self.moves)), inputs=[self.set, self.moves, held, dt], device=self.device)
 
-    def details(self, body_q):
-        out = [wp.empty(self.shape, dtype=wp.vec3, device=self.device) for _ in range(3)]
-        wp.launch(measure_details, self.shape, inputs=[body_q, self.links, self.set, self.clearance_wp], outputs=out, device=self.device)
+    def measure(self, body_q, tick, ahead, dt, body=None, out=None):
+        """Clearance of every link and zone. `ahead` is 1 inside a physics step, whose tick is counted afterwards.
+
+        `body` is where the human is thought to be, if that is not where they are.
+        """
+        wp.launch(measure_clearance, self.shape, inputs=[body_q, self.links, self.set, self.body if body is None else body, tick, ahead, dt], outputs=[self.clearance_wp if out is None else out], device=self.device)
+
+    def details(self, body_q, body=None, clearance=None):
+        """Direction, point on the link, point on the zone, and the zone's velocity there, for every link."""
+        out = [wp.empty(self.shape, dtype=wp.vec3, device=self.device) for _ in range(4)]
+        shown, clearance = self.body if body is None else body, self.clearance_wp if clearance is None else clearance
+        wp.launch(measure_details, self.shape, inputs=[body_q, self.links, self.set, shown, clearance], outputs=out, device=self.device)
+        return [wp.to_torch(v) for v in out]
+
+    def planes(self, body_q, tick, dt, body=None):
+        """Clearance, direction, point on the link and velocity of every flat limit."""
+        shape = (self.shape[0], len(self.plane_link), self.shape[2])
+        out = [wp.empty(shape, dtype=kind, device=self.device) for kind in (float, wp.vec3, wp.vec3, wp.vec3)]
+        inputs = [body_q, self.links, self.owner, self.set, self.body if body is None else body, tick, dt, self.per_capsule]
+        wp.launch(find_planes, (shape[0], len(self.owner), shape[2]), inputs=inputs, outputs=out, device=self.device)
         return [wp.to_torch(v) for v in out]
 
     def find_blocked(self, points):
         wp.launch(find_blocked, len(points), inputs=[wp.from_torch(points, dtype=wp.vec3), self.set, self.always], outputs=[self.blocked_wp], device=self.device)
         return self.blocked >= 0
+
+
+class ZoneView:
+    """What a zone behavior can read and change. One row per environment."""
+
+    def __init__(self, zones, slot):
+        self.slot = slot
+        view = lambda array: wp.to_torch(array)[:, slot]
+        self.position, self.margin = zones.values[:, slot, 3:6], zones.values[:, slot, 6]
+        self.orientation, self.velocity, self.spin, self.on = (view(a) for a in (zones.set.turn, zones.set.velocity, zones.set.spin, zones.set.on))

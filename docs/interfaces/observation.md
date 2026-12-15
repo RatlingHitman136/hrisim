@@ -17,8 +17,6 @@ The observation is everything a controller or filter may know at one control ste
 | `contact` | *Planned* | Compliant control |
 | `camera` | *Planned* | Vision policies, perception |
 
-So far `model` and `human` are not available.
-
 ### `meta`
 
 | Field | Shape | Meaning |
@@ -82,6 +80,23 @@ Values for every pair of robot link and zone. Their exact meaning is defined in 
 The picture shows `valid` and `clearance` for one environment of an example run. The robot link names are placeholders until the robot description is written.
 
 ![Grid of robot links and zone slots: pairs are valid except for the base, an empty payload, links left out of a zone, an inactive zone and free slots](../images/zone-pairs.svg)
+
+#### Zones as flat limits
+
+The fields above describe the nearest point of each link. For a filter that is not enough: in a corner several walls are close at once, and a long link can touch a surface with either end. If a filter looks only at the nearest one, its command jumps whenever another one becomes the nearest, and the motors cannot follow.
+
+`zones.planes` therefore has several limits per link. Each one says that a point of the link must stay on its side of a plane.
+
+| Field | Shape | Meaning |
+| --- | --- | --- |
+| `link` | P | Which link each limit belongs to |
+| `valid` | N × P × Z | Whether the limit applies |
+| `clearance` | N × P × Z | Distance left until the plane |
+| `direction` | N × P × Z × 3 | Unit vector away from the plane |
+| `link_point` | N × P × Z × 3 | The point of the link that the limit is about |
+| `velocity` | N × P × Z × 3 | Velocity of the zone there |
+
+**P** is the number of limits around one robot, 51 for the FR3, or 102 if any zone is `keep_in`. The smallest clearance of a link's limits is the link's clearance.
 
 ### `human`
 

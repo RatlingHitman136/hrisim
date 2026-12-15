@@ -6,6 +6,9 @@ import sys
 from hrisim.config import ConfigError, load
 
 
+RESULTS = ("success", "failure", "violation", "timeout", "invalid")
+
+
 def show(summary):
     episodes, metrics = summary["episodes"], summary["metrics"]
     percent = lambda m: "-" if m["value"] is None else f"{m['value']:.1%} (95% interval {m['low']:.1%} to {m['high']:.1%})"
@@ -14,7 +17,12 @@ def show(summary):
         print(f"Violation rate  {percent(metrics['violation_rate'])}")
     if metrics["time_to_goal_s"]["value"] is not None:
         print(f"Time to goal    {metrics['time_to_goal_s']['value']:.2f} s")
-    print(f"Episodes        {episodes['total']:,}: " + ", ".join(f"{episodes[k]:,} {k}" for k in ("success", "failure", "timeout", "invalid")))
+    for text, name in (("Filter active ", "filtered_steps"), ("No safe speed ", "no_safe_command_steps"), ("Robot stopped ", "protective_stops")):
+        if metrics[name]["value"]:
+            print(f"{text}  {metrics[name]['value']:.2f} {'times' if name == 'protective_stops' else 'control steps'} per episode")
+    if metrics["min_separation_m"]["value"] is not None:
+        print(f"Closest human   {metrics['min_separation_m']['value'] * 1000:.0f} mm on average")
+    print(f"Episodes        {episodes['total']:,}: " + ", ".join(f"{episodes[k]:,} {k}" for k in RESULTS))
     print(f"Speed           {summary['speed']['times_real_time']:.1f} times real time")
     for warning in summary["warnings"]:
         print(f"Warning: {warning}")

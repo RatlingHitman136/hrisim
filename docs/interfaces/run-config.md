@@ -38,10 +38,8 @@ zones:
 
 These are described here but rejected by the config check for now. The [plan](../plan/README.md) says when they arrive.
 
-- The sections `human` and `filters`
 - `run.target_precision`, `output.record_env`, `output.checkpoint_minutes`
-- `monitor` modes other than `log`, and its other settings
-- Zones attached to anything but the environment
+- Zones attached to task objects
 
 ## Sections
 
@@ -104,6 +102,12 @@ An environment that completes its episodes early keeps simulating until the othe
 
 A list. Each entry has a `type` and `params`, like a controller. The order in the list is the order in which they run.
 
+```yaml
+filters:
+  - type: cbf
+    params: {approach_rate: 5, buffer: 0.005}
+```
+
 ### `zones`
 
 | Field | Meaning | Default |
@@ -120,8 +124,16 @@ A list. Each entry has a `type` and `params`, like a controller. The order in th
 | `height` | Body height, which scales all links | 1.75 |
 | `speed` | Hand speed for `reach`, walking speed for `walk_in` | Required |
 | `start_delay_s` | Wait before the motion begins | 0 |
-| `target` | Point the human moves toward | Chosen by the motion |
+| `position` | Where they stand, or start walking from. Its height is the height of the floor | `[1.0, 0, -0.75]` for `reach`, `[2.5, 0, -0.75]` for `walk_in` |
+| `target` | `reach`: the point that the middle of the right hand moves to. `walk_in`: where they stop, with only x and y used | `[0.45, 0, 0.4]` for `reach`, `[0.8, 0]` for `walk_in` |
 | `sensing_rate_hz` | How often controllers get a fresh view of the human and the zones attached to them | 25 |
+
+The floor is 0.75 m below the robot by default, because robots like this one usually stand on a table.
+
+- **`reach`:** the person stands still, reaches out with the right hand, waits half a second, pulls back, waits again, and repeats this. The hand speeds up and slows down smoothly, and `speed` is the highest speed on the way. If the target is too far away, the arm stretches toward it.
+- **`walk_in`:** the person walks in a straight line at a constant speed and then stays. They face the target in both motions.
+
+The body has no legs. It touches nothing, so it can pass through the table and the robot.
 
 ### `monitor`
 
@@ -129,7 +141,7 @@ A list. Each entry has a `type` and `params`, like a controller. The order in th
 | --- | --- | --- |
 | `mode` | `log`, `stop` (protective stop) or `reset` (end the episode) | `log` |
 | `reaction_time_s` | Delay between a violation and the start of braking | 0.1 |
-| `joint_deceleration` | Braking rate of each joint in stop mode | Set per robot |
+| `joint_deceleration` | Braking rate of each joint in stop mode, in rad/s² | Set per robot, 10 for the FR3 |
 | `near_distance` | Distance to the human below which robot speed is recorded | 0.5 |
 
 In `stop` mode the robot brakes, then stays still until no zone is violated, and then the controller resumes. If the robot has stopped inside a zone that does not move, it stays there until the episode times out.
@@ -157,7 +169,7 @@ A resumed run keeps its finished episodes. Those that were still going start aga
 
 ## Random values
 
-Any numeric setting of the human, the task or a zone accepts either a fixed value or a uniform range. Write a range as `{min: 0.2, max: 0.4}`. For zones this works for sizes, positions and margins. A range is drawn again for each environment at each reset. `human.sensing_rate_hz` is the exception and must be a fixed value.
+Any numeric setting of the human, the task or a zone accepts either a fixed value or a uniform range. Write a range as `{min: 0.2, max: 0.4}`. It works for every number of the human except the sensing rate, and for sizes, positions and margins of zones. A range is drawn again for each environment at each reset.
 
 ## Checks before a run starts
 

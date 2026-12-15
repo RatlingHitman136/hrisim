@@ -5,7 +5,7 @@ import warp as wp
 
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
-ROBOT, ZONES, TASK = range(3)  # separate streams, so adding a zone does not change the goals
+ROBOT, ZONES, TASK, HUMAN = range(4)  # separate streams, so adding a zone does not change the goals
 
 
 @wp.kernel

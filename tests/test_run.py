@@ -152,5 +152,6 @@ def test_a_thousand_environments_run_in_real_time():
     sys.path.insert(0, str(Path(__file__).parent.parent / "benchmarks"))
     from speed import in_own_process
 
-    result = in_own_process(1024)
-    assert result["times_real_time"] > 1 and result["memory_gb"] < 8 and result["stable"], result
+    for safety in (False, True):
+        result = in_own_process(1024, safety)
+        assert result["times_real_time"] > 1 and result["memory_gb"] < 8 and result["stable"], result

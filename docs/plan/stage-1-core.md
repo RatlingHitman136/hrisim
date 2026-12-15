@@ -24,7 +24,7 @@
 
 ## Automatic tests
 
-- The prototype checks, moved into `tests/`. Two stay in `prototype/` until their parts exist: the human's path (stage 2) and a cube resting on the floor (stage 3).
+- The prototype checks, moved into `tests/`. One stays in `prototype/` until its part exists: a cube resting on the floor (stage 3). The human's path moved to `tests/test_human.py` in stage 2.
 - A config with five mistakes reports all five, each with its location.
 - Environment 3 gets the same starts whether the run has 8 or 64 environments.
 - The CSV has exactly environments × episodes rows. Extra episodes are left out and invalid ones are marked.

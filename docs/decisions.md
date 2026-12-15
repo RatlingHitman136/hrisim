@@ -28,3 +28,6 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-14 | 0.1 is built in [five stages](plan/README.md), each tested on its own | A later stage cannot quietly break an earlier one |
 | 2026-12-14 | The task interface has no `reward` in 0.1 | Only training would use it, and it can be added later without breaking anything |
 | 2026-12-14 | The website server uses FastAPI | It handles the API, live connections and tokens |
+| 2026-12-15 | The CBF filter solves its problem exactly, with the method of Goldfarb and Idnani, in Warp | A simpler method that approaches the answer step by step took 8 ms and was sometimes far off; the exact one takes about 1 ms |
+| 2026-12-15 | Filters get several flat limits per link, not only the nearest point | With only the nearest one the command jumped in corners, and the arm ended up to 15 mm inside zones |
+| 2026-12-15 | The human's floor is 0.75 m below the robot by default | Robots like this one usually stand on a table |
