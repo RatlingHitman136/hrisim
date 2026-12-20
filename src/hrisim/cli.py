@@ -1,10 +1,12 @@
 """The `hrisim` command."""
 
 import argparse
+import os
 import sys
+import threading
+from pathlib import Path
 
-from hrisim.config import ConfigError, load
-
+from hrisim.config import ConfigError, allow, load
 
 RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 
@@ -28,17 +30,58 @@ def show(summary):
         print(f"Warning: {warning}")
 
 
+def replay(folder, port):
+    from hrisim.viewer import replay
+
+    if not (folder / "replay.npz").exists():
+        print(f"{folder} has no recording. Runs keep one unless output.record_env is null.", file=sys.stderr)
+        return 1
+    try:
+        shown = replay(folder, port)
+    except KeyError:
+        print(f"{folder} was recorded by an older version, which cannot be played any more.", file=sys.stderr)
+        return 1
+    print(f"Open http://localhost:{shown.viewer.port} to watch. It plays again and again until you press Ctrl+C.", flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        return 0
+
+
 def main(arguments=None):
     parser = argparse.ArgumentParser(prog="hrisim", description="Test robot arms around zones they must not enter.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("check", "check a config file without running it"), ("run", "run a config file")):
         command = commands.add_parser(name, help=text)
         command.add_argument("file")
+        own = "make your own controller, task, filter or zone behavior known under its class name. Can be repeated"
+        command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
     command.add_argument("--device", default="cuda:0", help="cuda:0 (default), or cpu, which is very slow")
+    command.add_argument("--folder", help=argparse.SUPPRESS)  # used by the website server, which makes the folder itself
+    command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
+    command.add_argument("folder")
+    command.add_argument("--port", type=int, help="where to show it, otherwise any free port")
+    command = commands.add_parser("serve", help="start the website")
+    command.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (default) for this computer only, 0.0.0.0 for the whole network, with a token")
+    command.add_argument("--port", type=int, default=8000)
+    command.add_argument("--token", default=os.environ.get("HRISIM_TOKEN"), help="what others need to know to get in, otherwise HRISIM_TOKEN or a random one")
+    command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
     options = parser.parse_args(arguments)
     import warp as wp
 
     wp.config.log_level = wp.LOG_WARNING
+    if options.command == "replay":
+        return replay(Path(options.folder), options.port)
+    try:
+        for name in options.allow:
+            allow(name)
+    except ValueError as error:
+        print(f"--allow: {error}", file=sys.stderr)
+        return 1
+    if options.command == "serve":
+        from hrisim.server.app import serve
+
+        return serve(options.host, options.port, options.token, options.allow)
     try:
         config = load(options.file)
     except (ConfigError, OSError) as error:
@@ -56,7 +99,7 @@ def main(arguments=None):
         print("No NVIDIA GPU found. Use --device cpu for a small, slow test.", file=sys.stderr)
         return 1
     try:
-        folder, summary = run(config, options.file, options.device, report=lambda text: print(text, flush=True))
+        folder, summary = run(config, options.file, options.device, lambda text: print(text, flush=True), options.folder)
     except SimulationError as error:
         print(f"The run stopped: {error}", file=sys.stderr)
         return 1

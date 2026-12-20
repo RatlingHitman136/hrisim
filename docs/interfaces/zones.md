@@ -107,7 +107,11 @@ Zones can be added, moved, resized, switched on or off and removed, from the web
 - A change applies to all environments or to a chosen list.
 - It takes effect at the start of the next control step, never in the middle of one.
 - A new zone needs a free slot. The number of slots is set by `zones.capacity` and cannot grow during a run, because that would force GPU memory to be rebuilt.
-- Every change is written to the run log with its time. The results are marked as edited, since the config alone no longer describes the run.
+- Every change is written to `changes.jsonl` with its time. The results are marked as edited, since the config alone no longer describes the run.
+- Zones that follow the human or have a behavior can only change their margin and whether they are on.
+- Removing a zone switches it off for good. Its slot stays used, so earlier violations keep its name.
+
+The exact requests are in [http-api.md](http-api.md#live-connection). In your own code, the same request goes to `simulation.zones.edit(change)`.
 
 ## Adding your own zone behavior
 

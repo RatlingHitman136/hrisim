@@ -31,8 +31,11 @@ def average(values):
     return {"value": mean, "low": mean - half if n > 1 else None, "high": mean + half if n > 1 else None, "episodes": n}
 
 
-def write(folder, simulation, speed):
-    """Write both files and return the summary."""
+def write(folder, simulation, speed, changes=0):
+    """Write both files and return the summary. Only finished episodes are written, which matters for a stopped run.
+
+    changes: how many zone changes were made during the run. Any at all mark the results as edited.
+    """
     metrics, names = simulation.metrics, simulation.zones.names
     result, values, zone = metrics.result.cpu(), metrics.values.cpu(), metrics.zone.cpu()[:, :, : len(names)]
     with open(folder / "episodes.csv", "w", newline="") as file:
@@ -41,21 +44,24 @@ def write(folder, simulation, speed):
         out.writerow(["environment", "episode", "result", *first, "violated", rest[0], "violated_zones", *rest[1:]])
         whole = ("draws", "clamped_steps", "filtered_steps", "no_safe_command_steps", "protective_stops")
         cell = lambda name, v: "" if math.isnan(v) else int(v) if name in whole else f"{v:.6g}"
-        for env, episode in torch.cartesian_prod(*(torch.arange(k) for k in result.shape)).tolist() if result.numel() > 1 else [(0, 0)]:
+        for env, episode in (result >= 0).nonzero().tolist():
             row = dict(zip(metrics.names, values[env, episode].tolist()))
             hit = [names[i] for i in zone[env, episode].nonzero().flatten().tolist()]
             cells = {name: cell(name, v) for name, v in row.items()}
             out.writerow([env, episode, RESULTS[result[env, episode]], *(cells[k] for k in first), int(bool(hit)), cells[rest[0]], ";".join(hit), *(cells[k] for k in rest[1:])])
 
-    valid = result != INVALID
+    valid = (result >= 0) & (result != INVALID)
     good, n = values[valid], int(valid.sum())
     column = lambda name: good[:, metrics.names.index(name)]
     counts = {name: int((result == i).sum()) for i, name in enumerate(RESULTS)}
-    share = counts["invalid"] / result.numel()
+    finished = int((result >= 0).sum())
+    share = counts["invalid"] / max(finished, 1)
     summary = {
         "format": 1,
         "run": simulation.config.run.name,
-        "episodes": {"total": result.numel(), **counts},
+        "episodes": {"total": finished, "planned": result.numel(), **counts},
+        "edited": changes > 0,
+        "changes": changes,
         "rejected_starts": int(simulation.rejected.sum()),
         "metrics": {
             "success_rate": rate(counts["success"], n),

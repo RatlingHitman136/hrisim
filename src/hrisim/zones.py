@@ -348,9 +348,13 @@ class Zones:
         bounds = np.zeros((2, slots, 7), dtype=np.float32)
         for i, row in enumerate(settings):
             bounds[:, i] = [[s.min for s in row], [s.max for s in row]]
-        self.low, high = (torch.tensor(b, device=device) for b in bounds)
-        self.span, self.random = high - self.low, bool((bounds[0] != bounds[1]).any())
-        self.values = self.low.repeat(num_envs, 1, 1)
+        low, high = (torch.tensor(b, device=device) for b in bounds)
+        self.random = bool((bounds[0] != bounds[1]).any())
+        # Kept for each environment, so that a change during the run outlasts the next reset.
+        self.low, self.span = low.repeat(num_envs, 1, 1), (high - low).repeat(num_envs, 1, 1)
+        self.values = self.low.clone()
+        self.robot_links, self.moving_links, self.widest = [link.name for link in robot.links], moving, widest
+        self.attached = [zone.attach_to != "environment" or zone.behavior is not None for zone, _ in items]
         self.set.size, self.set.position = (wp.from_torch(self.values[:, :, i : i + 3], dtype=wp.vec3) for i in (0, 3))
         self.set.margin = wp.from_torch(self.values[:, :, 6])
         turns = pad([np.array(zone.orientation) / np.linalg.norm(zone.orientation) for zone, _ in items], [0, 0, 0, 1])
@@ -384,7 +388,7 @@ class Zones:
 
     def reset(self, starting, random, time):
         if self.random or self.behaviors:
-            drawn = self.low + random.uniform(self.low.numel()).view(len(starting), *self.low.shape) * self.span
+            drawn = self.low + random.uniform(self.low[0].numel()).view(self.low.shape) * self.span
             self.values[:] = torch.where(starting[:, None, None], drawn, self.values)
         for slot, link in self.whole:
             self.values[:, slot, 0], self.values[:, slot, 1] = self.human.radius[:, link], self.human.length[:, link]
@@ -392,6 +396,89 @@ class Zones:
             zone.orientation[:] = torch.where(starting[:, None], self.first_turn[zone.slot], zone.orientation)
             behavior.reset(starting, zone)
             behavior.update(zone, time)
+
+    def edit(self, change):
+        """Change zones during a run. Raises ValueError, with a reason for people, if the change is not possible.
+
+        change: {"action": "set", "add" or "remove", "zone": a name, or for "add" a zone as in the config, "envs": a list or None for all}
+        "set" takes any of position, orientation, size, margin and on. See docs/interfaces/zones.md.
+        """
+        from hrisim.config import Zone
+
+        action, envs = change.get("action"), change.get("envs")
+        n = self.values.shape[0]
+        if envs is not None and (not isinstance(envs, list) or not all(isinstance(e, int) and 0 <= e < n for e in envs)):
+            raise ValueError(f"envs must be a list of environments from 0 to {n - 1}, or left out for all")
+        rows = torch.arange(n, device=self.values.device) if envs is None else torch.tensor(envs, dtype=torch.long, device=self.values.device)
+        if action == "add":
+            try:
+                zone = Zone.model_validate(change.get("zone"))
+            except Exception as error:
+                raise ValueError(f"not a valid zone: {error}") from None
+            if zone.attach_to != "environment" or zone.behavior or zone.rule != "keep_out" or zone.shape.type == "half_space":
+                raise ValueError("only keep-out zones that stay in the environment can be added during a run, without a behavior or a half space")
+            if zone.name in self.names:
+                raise ValueError(f"there is already a zone '{zone.name}'")
+            if zone.links and set(zone.links) - set(self.robot_links):
+                raise ValueError(f"unknown link in {zone.links}; links are {', '.join(self.robot_links)}")
+            if len(zone.active or []) > self.widest:
+                raise ValueError(f"at most {self.widest} active windows here")
+            slot = len(self.names)  # removed zones keep their slot, so that their earlier violations keep their name
+            if slot >= self.values.shape[1]:
+                raise ValueError(f"all {slot} zone slots are used; raise zones.capacity before the run")
+            low = [s.min for s in self._sizes(zone.shape) + zone.position + [zone.margin]]
+            high = [s.max for s in self._sizes(zone.shape) + zone.position + [zone.margin]]
+            low, high = (torch.tensor(v, device=self.values.device) for v in (low, high))
+            for array, value in ((self.set.kind, KINDS[zone.shape.type]), (self.set.rule, KEEP_OUT), (self.set.follows, -1), (self.always, int(zone.active is None))):
+                wp.to_torch(array)[slot] = value
+            wp.to_torch(self.set.applies)[slot] = torch.tensor([name in (zone.links or self.moving_links) for name in self.robot_links], dtype=torch.int32)
+            windows = list(zone.active or [(0, 1e9)])
+            wp.to_torch(self.set.window)[slot] = torch.tensor(windows + [(-1, -1)] * (self.widest - len(windows)), dtype=torch.float32)
+            self.low[rows, slot], self.span[rows, slot] = low, high - low
+            self.values[rows, slot] = low + torch.rand(len(rows), 7, device=low.device) * (high - low)  # shortcut: a range is drawn outside the seeded streams
+            turn = torch.tensor(zone.orientation, dtype=torch.float32)
+            wp.to_torch(self.set.turn)[rows, slot] = (turn / turn.norm()).to(low.device)
+            on = wp.to_torch(self.set.on)
+            on[:, slot] = False
+            on[rows, slot] = True
+            self.names.append(zone.name)
+            self.attached.append(False)
+            return
+        if change.get("zone") not in self.names:
+            raise ValueError(f"no zone '{change.get('zone')}'; zones are {', '.join(self.names)}")
+        slot = self.names.index(change["zone"])
+        if action == "remove":
+            wp.to_torch(self.set.on)[rows, slot] = False
+            return
+        if action != "set":
+            raise ValueError("action must be set, add or remove")
+        given = {key: change[key] for key in ("position", "orientation", "size", "margin", "on") if key in change}
+        if not given:
+            raise ValueError("give at least one of position, orientation, size, margin and on")
+        if self.attached[slot] and set(given) - {"margin", "on"}:
+            raise ValueError(f"'{change['zone']}' moves with the human or a behavior, so only its margin and on can change")
+        kind = int(wp.to_torch(self.set.kind)[slot])
+        widths = {SPHERE: 1, CAPSULE: 2, BOX: 3, HALF_SPACE: 0}[kind]
+        columns = {"position": (3, 6), "size": (0, widths), "margin": (6, 7)}
+        for key, (first, end) in columns.items():
+            if key not in given:
+                continue
+            value = given[key] if isinstance(given[key], list) else [given[key]]
+            if len(value) != end - first or not all(isinstance(v, (int, float)) for v in value) or (key != "position" and min(value) < 0):
+                raise ValueError(f"{key} must be {end - first} number{'s' * (end - first > 1)}" + ("" if key == "position" else ", none negative"))
+            value = torch.tensor(value, dtype=torch.float32, device=self.values.device)
+            self.values[rows, slot, first:end] = self.low[rows, slot, first:end] = value
+            self.span[rows, slot, first:end] = 0
+        if "orientation" in given:
+            turn = given["orientation"]
+            if not isinstance(turn, list) or len(turn) != 4 or sum(v * v for v in turn) < 1e-6:
+                raise ValueError("orientation must be 4 numbers, x y z w, not all zero")
+            turn = torch.tensor(turn, dtype=torch.float32, device=self.values.device)
+            wp.to_torch(self.set.turn)[rows, slot] = turn / turn.norm()
+        if "on" in given:
+            if not isinstance(given["on"], bool):
+                raise ValueError("on must be true or false")
+            wp.to_torch(self.set.on)[rows, slot] = given["on"]
 
     def move(self, held, dt):
         if self.behaviors:

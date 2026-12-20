@@ -1,0 +1,195 @@
+"""Newton's browser viewer, showing one environment.
+
+The viewer gets its own copy of that environment on the CPU and draws it in its own thread. Nothing done in it can
+reach the simulation, and the simulation never waits for it. The same frames are recorded for replay.
+"""
+
+import json
+import threading
+import time
+from dataclasses import asdict
+
+import newton
+import numpy as np
+import torch
+import warp as wp
+
+from hrisim.folders import free_port
+from hrisim.physics import build_scene
+from hrisim.zones import BOX, CAPSULE, FREE, HALF_SPACE, KEEP_IN, SPHERE
+
+UPDATES_PER_SECOND = 20
+RECORD_EVERY_S = 0.05  # 20 frames per simulated second
+COLUMNS = 16  # numbers per zone slot in a frame
+COLORS = {"free": (0.95, 0.6, 0.2), "violated": (0.85, 0.1, 0.1), "inside": (0.3, 0.5, 0.9), "human": (0.55, 0.65, 0.75)}
+
+
+class Frames:
+    """Packs what the viewer needs about one environment into a single row of numbers, so it costs one copy."""
+
+    def __init__(self, simulation):
+        sim = self.sim = simulation
+        zones = sim.zones
+        self.robot_bodies, self.slots = len(sim.physics.body_names), zones.shape[2]
+        self.people = sim.human.radius.shape[1] if sim.human else 0
+        self.bodies = sim.physics.body_q.shape[1]
+        self.size = 2 + 7 * self.bodies + 2 * self.people + self.slots * COLUMNS
+
+    def pack(self, env):
+        """A GPU tensor. Zone columns: kind, rule, follows, on, clearance, size (3), position (3), margin, orientation (4)."""
+        sim, zones, env = self.sim, self.sim.zones, int(env)
+        time = torch.cat([sim.metrics.totals["tick"][env : env + 1] * sim.dt, sim.episode[env : env + 1]]).float()
+        people = [sim.human.radius[env], sim.human.length[env]] if sim.human else []
+        rules = [wp.to_torch(a).float() for a in (zones.set.kind, zones.set.rule, zones.set.follows)]
+        slots = torch.cat([
+            *(r[:, None] for r in rules), wp.to_torch(zones.set.on)[env].float()[:, None], zones.clearance[env].amin(0)[:, None],
+            zones.values[env], wp.to_torch(zones.set.turn)[env],
+        ], dim=1)  # fmt: skip
+        return torch.cat([time, sim.physics.body_q[env].flatten(), *people, slots.flatten()])
+
+    def unpack(self, row):
+        """A dictionary of NumPy arrays."""
+        b, p = 2 + 7 * self.bodies, self.people
+        slots = row[b + 2 * p :].reshape(self.slots, COLUMNS)
+        return {
+            "time": float(row[0]), "episode": int(row[1]), "body_q": row[2:b].reshape(self.bodies, 7), "radius": row[b : b + p], "length": row[b + p : b + 2 * p],
+            "kind": slots[:, 0].astype(int), "rule": slots[:, 1].astype(int), "follows": slots[:, 2].astype(int), "on": slots[:, 3] > 0.5,
+            "clearance": slots[:, 4], "size": slots[:, 5:8], "position": slots[:, 8:11], "margin": slots[:, 11], "orientation": slots[:, 12:16],
+        }  # fmt: skip
+
+
+class Viewer:
+    """Draws frames of one environment. Give it frames with `show`; it draws the newest one about 20 times per second."""
+
+    def __init__(self, robot, objects, robot_bodies, port=None):
+        """robot: its name. robot_bodies: how many bodies of a frame belong to it. The human's follow, then the objects."""
+        from hrisim.robots import get
+
+        # The human is drawn as plain capsules, so the copy needs only the robot and the objects. It never moves by
+        # itself, so the physics rate does not matter.
+        self.model, _ = build_scene(get(robot), 1, 0.002, "cpu", None, objects)
+        self.state = self.model.state()
+        self.robot_bodies = robot_bodies
+        self.port = port or free_port()
+        self.viewer = newton.viewer.ViewerViser(host="127.0.0.1", port=self.port, verbose=False)
+        self.viewer.picking_enabled = False  # pulling on bodies with the mouse would change nothing, which would confuse
+        self.viewer.set_model(self.model)
+        self.viewer.set_camera(wp.vec3(1.9, -1.7, 1.3), pitch=-22.0, yaw=135.0)
+        self.viewer.server.gui.configure_theme(show_logo=False, show_share_button=False)
+        self.viewer.server.gui.main_panel.minimize()  # its buttons are for Newton's own examples, and it hides half of a small view
+        self.frame, self.drawn, self.closed = None, None, False
+        threading.Thread(target=self._draw, daemon=True, name="viewer").start()
+
+    def close(self):
+        self.closed = True
+        self.viewer.close()
+
+    @property
+    def watched(self):
+        return bool(self.viewer.server.get_clients())
+
+    def show(self, frame):
+        self.frame = frame
+
+    def _draw(self):
+        while not self.closed:
+            time.sleep(1 / UPDATES_PER_SECOND)
+            frame = self.frame
+            if frame is None or frame is self.drawn or self.closed or not self.watched:
+                continue
+            self.drawn = frame
+            try:
+                self.draw(frame)
+            except Exception as error:  # a drawing problem must never end the run
+                print(f"The viewer could not draw: {error}", flush=True)
+
+    def draw(self, frame):
+        q, r, people = frame["body_q"], self.robot_bodies, len(frame["radius"])
+        self.state.body_q.assign(np.concatenate([q[:r], q[r + people :]]).astype(np.float32))
+        self.viewer.begin_frame(frame["time"])
+        self.viewer.log_state(self.state)
+        one = lambda pose: wp.array([pose], dtype=wp.transform, device="cpu")
+        paint = lambda rgb: wp.array([rgb], dtype=wp.vec3, device="cpu")
+        see_through = lambda value: wp.array([value], dtype=float, device="cpu")
+        for i in range(people):
+            pose = q[r + i]
+            self.viewer.log_shapes(f"/human/{i}", newton.GeoType.CAPSULE, (float(frame["radius"][i]), float(frame["length"][i]) / 2),
+                                   one(pose), paint(COLORS["human"]))  # fmt: skip
+        for slot in range(len(frame["kind"])):
+            kind, size, margin = frame["kind"][slot], frame["size"][slot], float(frame["margin"][slot])
+            hidden = kind in (FREE, HALF_SPACE) or not frame["on"][slot]  # a floor would hide everything else
+            pose = np.concatenate([frame["position"][slot], frame["orientation"][slot]])
+            link = frame["follows"][slot]
+            if link >= 0:
+                pose = np.array(wp.transform(*np.split(q[r + link], [3])) * wp.transform(*np.split(pose, [3])), dtype=np.float32)
+            inside = frame["rule"][slot] == KEEP_IN
+            color = COLORS["inside"] if inside else COLORS["violated"] if frame["clearance"][slot] < 0 else COLORS["free"]
+            shape, scale = {
+                SPHERE: (newton.GeoType.SPHERE, (size[0] + margin,)),
+                CAPSULE: (newton.GeoType.CAPSULE, (size[0] + margin, size[1] / 2)),
+                BOX: (newton.GeoType.BOX, tuple(size / 2 + margin)),
+            }.get(kind, (newton.GeoType.SPHERE, (0.01,)))
+            self.viewer.log_shapes(f"/zone/{slot}", shape, scale, one(pose), paint(color), opacities=see_through(0.08 if inside else 0.35),
+                                   hidden=bool(hidden))  # fmt: skip
+        self.viewer.end_frame()
+
+
+class Recorder:
+    """Keeps frames of one environment for replay. They stay on the GPU until `keep` is called, so recording never waits."""
+
+    def __init__(self, simulation, env):
+        self.frames, self.env, self.waiting, self.kept = Frames(simulation), env, [], []
+        self.every = max(1, round(RECORD_EVERY_S / simulation.period))
+
+    def record(self, step):
+        if step % self.every == 0 and self.env is not None:
+            self.waiting.append(self.frames.pack(self.env))
+
+    def keep(self):
+        """Move the frames to the CPU. Call it when the simulation waits anyway."""
+        sim = self.frames.sim
+        if self.waiting:
+            self.kept.append(torch.stack(self.waiting).cpu().numpy())
+            self.waiting = []
+        if self.env is not None and int(sim.episode[self.env]) >= sim.config.run.episodes_per_env:
+            self.env = None  # its counted episodes are over
+
+    def save(self, path):
+        self.keep()
+        rows = np.concatenate(self.kept) if self.kept else np.zeros((0, self.frames.size), dtype=np.float32)
+        rows = rows[rows[:, 1] < self.frames.sim.config.run.episodes_per_env]  # only its counted episodes
+        layout = dict(robot_bodies=self.frames.robot_bodies, bodies=self.frames.bodies, people=self.frames.people, slots=self.frames.slots)
+        # With the robot and the objects in it, playing it back needs neither the config nor your own classes.
+        config = self.frames.sim.config
+        objects = json.dumps([asdict(o) for o in config.task_class.objects(config.task_params)])
+        np.savez_compressed(path, frames=rows, robot=config.robot.type, objects=objects, **layout)
+
+
+def replay(folder, port=None, speed=1.0):
+    """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer."""
+    from types import SimpleNamespace
+
+    from hrisim.tasks import Object
+
+    data = np.load(folder / "replay.npz")
+    frames = Frames.__new__(Frames)
+    frames.bodies, frames.people, frames.slots = int(data["bodies"]), int(data["people"]), int(data["slots"])
+    objects = [Object(**o) for o in json.loads(str(data["objects"]))]
+    shown = Viewer(str(data["robot"]), objects, int(data["robot_bodies"]), port)
+    rows = data["frames"]
+
+    def play():
+        while len(rows):
+            start, last = time.perf_counter(), -1.0
+            for row in rows:
+                frame = frames.unpack(row)
+                if frame["time"] < last:  # a new episode
+                    start = time.perf_counter() - frame["time"] / speed
+                last = frame["time"]
+                wait = frame["time"] / speed - (time.perf_counter() - start)
+                if wait > 0:
+                    time.sleep(wait)
+                shown.show(frame)
+
+    threading.Thread(target=play, daemon=True, name="replay").start()
+    return SimpleNamespace(viewer=shown, frames=len(rows))

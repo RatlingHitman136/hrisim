@@ -1,11 +1,6 @@
 # First test
 
-Run on 2026-12-14 to check that the [architecture](architecture.md) works before building it. The code is in `prototype/` and is meant to be replaced.
-
-```sh
-uv run python prototype/first_test.py   # checks and speed, about 1.5 minutes
-uv run python prototype/viewer.py       # live view at http://localhost:8000, stop with Ctrl+C
-```
+Run on 2026-12-14 to check that the [architecture](architecture.md) works before building it. The prototype is fully replaced by now and was deleted in stage 4. Its code is in the first commit, in `prototype/`.
 
 ## What was simulated
 

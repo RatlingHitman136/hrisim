@@ -23,6 +23,8 @@ class Totals:
     speed: wp.array(dtype=float)
     near: wp.array(dtype=float)  # smallest separation from the human
     near_speed: wp.array(dtype=float)
+    window: wp.array(dtype=float)  # smallest clearance and separation since the live view last looked
+    window_near: wp.array(dtype=float)
     path: wp.array(dtype=float)
     effort: wp.array(dtype=float)
     last: wp.array(dtype=wp.vec3)
@@ -51,6 +53,8 @@ def _count(
         totals.violated[env] += 1
         totals.speed[env] = wp.max(totals.speed[env], speed)
     totals.near[env] = wp.min(totals.near[env], separation[env])
+    totals.window[env] = wp.min(totals.window[env], low)
+    totals.window_near[env] = wp.min(totals.window_near[env], separation[env])
     if separation[env] < near_distance:
         totals.near_speed[env] = wp.max(totals.near_speed[env], speed)
     here = wp.transform_get_translation(body_q[env, ee])
@@ -69,7 +73,7 @@ class Metrics:
         self.n, self.dt, self.period, self.physics, self.device, self.near_distance = num_envs, dt, period, physics, device, near_distance
         self.ee = physics.body_names.index(robot.end_effector)
         self.separation = human.separation_wp if human else wp.full(num_envs, NOT_VALID, dtype=float, device=device)
-        self.wp, kinds = Totals(), {name: float for name in ("now", "low", "speed", "near", "near_speed", "path", "effort")}
+        self.wp, kinds = Totals(), {name: float for name in ("now", "low", "speed", "near", "near_speed", "path", "effort", "window", "window_near")}
         kinds |= {"tick": int, "violated": int, "last": wp.vec3}
         for name, kind in kinds.items():
             setattr(self.wp, name, wp.zeros(num_envs, dtype=kind, device=device))
@@ -88,7 +92,7 @@ class Metrics:
     def start(self, starting):
         for name, total in self.totals.items():
             mask = starting if total.dim() == 1 else starting[:, None]
-            total.masked_fill_(mask, NOT_VALID if name in ("now", "low", "near") else 0)
+            total.masked_fill_(mask, NOT_VALID if name in ("now", "low", "near", "window", "window_near") else 0)
         self.totals["last"][:] = torch.where(starting[:, None], self.physics.body_q[:, self.ee, :3], self.totals["last"])
         for value in (self.steps, self.clamped, self.filtered, self.no_safe, self.velocity, self.acceleration, self.jerk):
             value.masked_fill_(starting if value.dim() == 1 else starting[:, None], 0)

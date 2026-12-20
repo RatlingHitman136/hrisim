@@ -93,9 +93,9 @@ The human section calculates the motion and copies it into the Newton model as b
 | Metrics of the open environment | About 20 times per second | Clearance, distance to the human, robot speed, distance to the goal |
 | 3D view of the open environment | About 20 times per second | Newton's browser viewer, placed inside the page |
 
-- **Tile colors** show either what is happening now or the result of the last episode. *Now* is running, violated in this episode, or finished with all episodes. *Result* is success, failure, violation, timeout or invalid.
+- **Tile colors** show either what is happening now or the result of the last episode. *Now* is running, violated in this episode, or finished with all episodes. *Last episode* is success, failure, violated a zone, timeout or invalid. A violation counts more than how the episode ended, because by default it does not end it.
 - **Short violations still show up.** A violation can last a single physics step of 2 ms. Each live value is therefore the worst one since the previous update, not the latest one.
-- **Watching should not slow the simulation.** The [first test](first-test.md#checks) does not meet this yet, because it draws between two control steps. The run sends copies. If the browser cannot keep up, updates are skipped. Nothing is sent when nobody is watching.
+- **Watching should not slow the simulation.** The run copies one environment and the viewer draws it in its own thread, so the simulation never waits for it. Watching cost 3.8% to 4.3% in the tests, without a browser drawing on the same computer. If the browser cannot keep up, updates are skipped. Nothing is sent when nobody is watching.
 - **Watching never changes the results.** The viewer gets its own copy of the open environment, so its pause, step and reset buttons and its option to pull on bodies have no effect. Zone editing remains, and [marks the results as edited](interfaces/zones.md#changing-zones-during-a-run).
 - **The view runs at simulation speed,** which can be faster or slower than real time. The recorded environment can be replayed at normal speed.
 - **A run has one viewer,** so two people watching the same run see the same environment.
@@ -105,14 +105,15 @@ The human section calculates the motion and copies it into the Newton model as b
 | State | Meaning |
 | --- | --- |
 | Queued | Waiting for the GPU |
+| Starting | Its program is preparing the simulation |
 | Running | Being simulated |
 | Stopped | Ended by you, can be resumed |
 | Finished | All episodes are done |
 | Failed | Ended by an error, can be resumed from the last checkpoint |
 
-Runs started from the website can only use controllers and tasks [registered on the server](interfaces/run-config.md#security).
+Runs started from the website can only use your own controllers and tasks if the server [was started with them](interfaces/http-api.md#access).
 
-Stopping finishes the current control step and saves a checkpoint. A checkpoint holds the finished episodes, the counters and any zone edits. Episodes that were still going start again from their beginning with the same starting conditions, so controllers need no code for saving or loading.
+Stopping finishes the current control step and keeps the finished episodes. Checkpoints and resuming are not built yet, they [come in stage 5](plan/stage-5-release.md). Then stopping also saves a checkpoint. A checkpoint holds the finished episodes, the counters and any zone edits. Episodes that were still going start again from their beginning with the same starting conditions, so controllers need no code for saving or loading.
 
 ## Results
 

@@ -31,7 +31,7 @@ class Brake(Controller):
         return self.params.strength * observation.robot.joint_velocity
 ```
 
-Save it as `my_controller.py` next to your config file and use it with `type: my_controller:Brake`.
+Save it as `my_controller.py` next to your config file and use it with `type: my_controller:Brake`. On the website it is `type: Brake`, after starting it with `hrisim serve --allow my_controller:Brake`.
 
 ## What it receives when created
 

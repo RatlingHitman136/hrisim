@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hrisim</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="name" href="#">hrisim</a>
+  <span id="trouble" class="bad" role="status"></span>
+  <a href="mlflow/" target="_blank" rel="noopener">Compare runs in MLflow</a>
+</header>
+<nav aria-label="Runs">
+  <a class="button" href="#new">Start a new run</a>
+  <ul id="runs"></ul>
+  <p id="no-runs" class="quiet" hidden>No runs yet.</p>
+</nav>
+<main>
+  <section id="new" hidden>
+    <h1>Start a new run</h1>
+    <form id="start">
+      <label>Example to start from <select id="example"></select></label>
+      <label>Config <textarea id="config" rows="26" spellcheck="false" required></textarea></label>
+      <div id="problems" class="bad" role="alert"></div>
+      <button class="main">Start</button>
+    </form>
+  </section>
+
+  <section id="run" hidden>
+    <div class="title">
+      <h1 id="run-name"></h1>
+      <span id="run-state" class="state"></span>
+      <button id="stop"></button>
+      <button id="again">New run with this config</button>
+    </div>
+    <p id="run-note" role="status"></p>
+    <dl id="numbers" class="numbers"></dl>
+    <p id="files" class="quiet"></p>
+
+    <div class="halves">
+      <section id="all" aria-labelledby="all-title">
+        <div class="title">
+          <h2 id="all-title">All environments</h2>
+          <label>Show
+            <select id="shown"><option value="now">what happens now</option><option value="last">last episode</option></select>
+          </label>
+        </div>
+        <div class="canvas"><canvas id="grid" role="img"></canvas><div id="tip" hidden></div></div>
+        <ul id="legend" class="legend"></ul>
+      </section>
+
+      <section id="one" aria-labelledby="one-title">
+        <div class="title">
+          <h2 id="one-title">Environment</h2>
+          <form id="pick"><input id="env" type="number" min="0" required aria-label="Environment number"> <button>Open</button></form>
+          <button id="play" hidden></button>
+        </div>
+        <iframe id="view" title="3D view of the open environment" hidden></iframe>
+        <div id="live" hidden>
+          <dl id="values" class="numbers"></dl>
+          <figure>
+            <figcaption>Clearance in the last 10 seconds, in mm. Below zero, a zone is violated.</figcaption>
+            <svg id="curve" role="img" aria-label="Clearance over time" viewBox="0 0 400 90" preserveAspectRatio="none"></svg>
+            <span id="curve-top" class="quiet"></span><span id="curve-low" class="quiet"></span>
+          </figure>
+          <h2>Zones</h2>
+          <p id="answer" role="status"></p>
+          <p>
+            <label><input type="radio" name="where" value="all" checked> Change all environments</label>
+            <label><input type="radio" name="where" value="one"> Change only the open one</label>
+          </p>
+          <div id="zones"></div>
+          <details id="add">
+            <summary>Add a zone</summary>
+            <form></form>
+          </details>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section id="empty">
+    <h1>Robot arms around zones they must not enter</h1>
+    <p>Pick a run on the left, or start a new one.</p>
+  </section>
+</main>
+</body>
+</html>

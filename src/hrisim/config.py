@@ -13,7 +13,7 @@ from hrisim import robots
 
 SHAPES = ("sphere", "capsule", "box", "half_space")
 LATER = "is described in the docs but not available yet"
-NOT_YET = {"run.target_precision", "output.record_env", "output.checkpoint_minutes"}
+NOT_YET = {"run.target_precision", "output.checkpoint_minutes"}
 HUMAN_LINKS = (
     "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
 )  # fmt: skip
@@ -192,6 +192,7 @@ class PhysicsSection(Params):
 
 class Output(Params):
     folder: str = "runs"
+    record_env: int | None = Field(0, ge=0)  # the environment kept for replay, or None
 
 
 SECTIONS = {
@@ -274,11 +275,15 @@ def _validate(model, data, *where):
         return None, problems
 
 
-def find_class(kind, name):
-    """A built-in task, controller, filter or zone behavior, or your own as 'module:Class'."""
+def find_class(kind, name, imports=True):
+    """A built-in task, controller, filter or zone behavior, or your own as 'module:Class'.
+
+    imports: whether the latter is allowed. It runs the code in that module, so the website server forbids it.
+    """
     package_name, base_name = CLASSES[kind]
     package = importlib.import_module(package_name)
-    if ":" in name:
+    own = "module:Class" if imports else "start the server with --allow module:Class and use the name Class"
+    if ":" in name and imports:
         module, _, attribute = name.partition(":")
         try:
             found = getattr(importlib.import_module(module), attribute)
@@ -288,22 +293,41 @@ def find_class(kind, name):
             raise ValueError(f"'{name}' is not a {package_name}.{base_name}")
         return found
     if name not in package.BUILT_IN:
-        raise ValueError(f"unknown {kind} '{name}'. Built in: {', '.join(package.BUILT_IN)}. Your own: module:Class")
+        raise ValueError(f"unknown {kind} '{name}'. Known: {', '.join(package.BUILT_IN)}. Your own: {own}")
     return package.BUILT_IN[name]
 
 
-def _prepare(kind, part, *where):
+def allow(name):
+    """Make your own 'module:Class' known under the name Class, so that configs can use it without an import path."""
+    if ":" not in name:
+        raise ValueError(f"write '{name}' as module:Class")
+    sys.path.insert(0, str(Path.cwd()))
+    problems = []
+    for kind, (package, _) in CLASSES.items():
+        try:
+            found = find_class(kind, name)
+        except ValueError as error:
+            problems.append(str(error))
+            continue
+        known, short = importlib.import_module(package).BUILT_IN, name.partition(":")[2]
+        if known.setdefault(short, found) is not found:
+            raise ValueError(f"there is already a {kind} named '{short}'")
+        return
+    raise ValueError(problems[0] if problems[0].startswith("cannot load") else f"'{name}' is not a task, controller, filter or zone behavior")
+
+
+def _prepare(kind, part, imports, *where):
     """The class behind a part and its checked settings, or None, and the problems found."""
     try:
-        found = find_class(kind, part.type)
+        found = find_class(kind, part.type, imports)
     except ValueError as error:
         return None, [f"{_place(*where, 'type')}: {error}"]
     params, problems = _validate(found.Params, part.params, *where, "params")
     return (None if problems else (found, params)), problems
 
 
-def check(raw):
-    """Check a config that was read from YAML. Returns the Config or None, and all problems."""
+def check(raw, imports=True):
+    """Check a config that was read from YAML. Returns the Config or None, and all problems. imports: see `find_class`."""
     if not isinstance(raw, dict):
         return None, ["the file must contain sections such as 'run' and 'robot'"]
     problems = []
@@ -332,7 +356,7 @@ def check(raw):
             part, found = _validate(Part, entry, f"filters[{i}]")
             problems += found
             if part:
-                ready, found = _prepare("filter", part, f"filters[{i}]")
+                ready, found = _prepare("filter", part, imports, f"filters[{i}]")
                 problems += found
                 if ready:
                     filters.append((part, *ready))
@@ -348,7 +372,9 @@ def check(raw):
                 problems.append(f"robot.start_joints: needs {len(robot.joints)} values, has {len(section.start_joints)}")
             elif not all(lo <= q <= hi for lo, q, hi in zip(robot.lower, section.start_joints, robot.upper)):
                 problems.append("robot.start_joints: beyond the joint limits")
-    physics, controller, run, zones = (parts[n] for n in ("physics", "controller", "run", "zones"))
+    physics, controller, run, zones, output = (parts[n] for n in ("physics", "controller", "run", "zones", "output"))
+    if run and output and output.record_env is not None and output.record_env >= run.num_envs:
+        problems.append(f"output.record_env: there are only {run.num_envs} environments, numbered from 0")
     if physics and controller and physics.rate_hz % controller.rate_hz:
         problems.append(f"physics.rate_hz: {physics.rate_hz} is not a whole multiple of controller.rate_hz, {controller.rate_hz}")
     if run and controller and run.episode_length_s * controller.rate_hz < 1:
@@ -369,7 +395,7 @@ def check(raw):
                 problems.append(f"zones.items[{i}].attach_to: this run has no human")
             behaviors.append(None)
             if zone.behavior:
-                behaviors[i], found = _prepare("behavior", zone.behavior, f"zones.items[{i}].behavior")
+                behaviors[i], found = _prepare("behavior", zone.behavior, imports, f"zones.items[{i}].behavior")
                 problems += found
             for link in (zone.links or []) if robot else []:
                 if link not in robot.link_names:
@@ -378,7 +404,7 @@ def check(raw):
     for kind in ("task", "controller"):
         if parts[kind] is None:
             continue
-        ready, found = _prepare(kind, parts[kind], kind)
+        ready, found = _prepare(kind, parts[kind], imports, kind)
         problems += found
         if ready:
             classes[kind], settings[kind] = ready

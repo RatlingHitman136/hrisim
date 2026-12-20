@@ -34,3 +34,11 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-15 | Contacts are as stiff as the physics step allows, and possible contacts are looked for only up to 1 cm | With Newton's defaults a held cube slid 15 mm, and contacts overflowed |
 | 2026-12-15 | An object counts as held while both fingers touch it, and as dropped after 0.1 s without | It needs no tuning, and no false drops showed up in 6,144 episodes |
 | 2026-12-15 | `osc` wraps Newton's operational-space controller | Newton's version is tested; the wrapper only feeds it the `model` group |
+| 2026-12-15 | Each run program has its own live connection on this computer, and the server only passes it on | Runs from the command line can then be watched too, and a server restart loses nothing |
+| 2026-12-15 | The viewer draws a copy of one environment on the CPU, in its own thread | Nothing in it can reach the simulation or wait for it. Watching cost 3.8% with a wall and 4.3% with the human and the filter, without a browser on the same computer |
+| 2026-12-15 | MLflow keeps its runs in a database file, `mlflow.db`, in the runs folder | MLflow 3.18 refuses its plain folder store, and the database needs the full `mlflow` package |
+| 2026-12-20 | Your own classes reach the website only through `hrisim serve --allow module:Class` | Import paths run code, and only the person who starts the server may decide that |
+| 2026-12-20 | MLflow's interface is passed through the server, for looking only | It is then behind the same token. Its server also has requests that run code, and some of them trust any caller on the same computer |
+| 2026-12-20 | Runs from the command line can be watched, changed and stopped on the page like any other | They have the same live connection |
+| 2026-12-20 | Stopping a queued run removes it without a trace | It never ran, so there is nothing to keep |
+| 2026-12-20 | The grid shows a violation even if the episode then succeeded | By default a violation does not end an episode, so a run with 10% violations looked like a full success |

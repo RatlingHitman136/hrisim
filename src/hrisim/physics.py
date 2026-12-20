@@ -1,6 +1,7 @@
 """The robot in Newton. Only this module and kinematics.py know how Newton stores things."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import newton
 import torch
@@ -79,26 +80,36 @@ def add_robot(builder, robot, torque=False):
     return [label.split("/")[-1] for label in builder.body_label]
 
 
+def build_scene(robot, num_envs, dt, device, human=None, objects=(), torque=False):
+    """The Newton model of `num_envs` environments, and where things are within one of them.
+
+    objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques.
+    """
+    env, scene = newton.ModelBuilder(), newton.ModelBuilder()
+    env.rigid_gap = scene.rigid_gap = GAP
+    # Contacts as stiff as the step allows. Newton's default lets a held object slide 1 to 2 cm when the arm speeds up.
+    firm = replace(env.default_shape_cfg, kd=1 / dt, ke=1 / (4 * dt * dt))
+    env.default_shape_cfg = scene.default_shape_cfg = firm
+    newton.solvers.SolverMuJoCo.register_custom_attributes(env)
+    names = add_robot(env, robot, torque)
+    layout = SimpleNamespace(body_names=names, coordinates=env.joint_coord_count, dofs=env.joint_dof_count)  # the robot comes first
+    if human:
+        add_human(env, human.radius[0].tolist(), human.length[0].tolist())
+    layout.first_object, layout.first_speed = env.joint_coord_count, env.joint_dof_count
+    layout.object_bodies = list(range(env.body_count, env.body_count + len(objects)))
+    add_objects(env, objects)
+    scene.replicate(env, num_envs)
+    scene.add_ground_plane()
+    return scene.finalize(device=device), layout
+
+
 class Physics:
     def __init__(self, robot, num_envs, dt, solver, device, human=None, objects=(), torque=False):
         """objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques."""
         self.n, self.dt, self.device, self.arm, self.human = num_envs, dt, device, len(robot.joints), human
-        env, scene = newton.ModelBuilder(), newton.ModelBuilder()
-        env.rigid_gap = scene.rigid_gap = GAP
-        # Contacts as stiff as the step allows. Newton's default lets a held object slide 1 to 2 cm when the arm speeds up.
-        firm = replace(env.default_shape_cfg, kd=1 / dt, ke=1 / (4 * dt * dt))
-        env.default_shape_cfg = scene.default_shape_cfg = firm
-        newton.solvers.SolverMuJoCo.register_custom_attributes(env)
-        self.body_names = add_robot(env, robot, torque)
-        self.coordinates, self.dofs = env.joint_coord_count, env.joint_dof_count  # of the robot, which comes first
-        if human:
-            add_human(env, human.radius[0].tolist(), human.length[0].tolist())
-        first_object, first_speed = env.joint_coord_count, env.joint_dof_count
-        self.object_bodies = list(range(env.body_count, env.body_count + len(objects)))
-        add_objects(env, objects)
-        scene.replicate(env, num_envs)
-        scene.add_ground_plane()
-        self.model = scene.finalize(device=device)
+        self.model, layout = build_scene(robot, num_envs, dt, device, human, objects, torque)
+        self.body_names, self.coordinates, self.dofs, self.object_bodies = layout.body_names, layout.coordinates, layout.dofs, layout.object_bodies
+        first_object, first_speed = layout.first_object, layout.first_speed
         self.solver = newton.solvers.SolverMuJoCo(
             self.model, nconmax=solver.contacts_per_env, njmax=solver.constraints_per_env, kinematic_root_mode="mocap", cone="elliptic",
             impratio=10.0,

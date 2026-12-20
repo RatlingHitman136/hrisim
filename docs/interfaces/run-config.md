@@ -38,7 +38,7 @@ zones:
 
 These are described here but rejected by the config check for now. The [plan](../plan/README.md) says when they arrive.
 
-- `run.target_precision`, `output.record_env`, `output.checkpoint_minutes`
+- `run.target_precision`, `output.checkpoint_minutes`
 - Zones attached to task objects
 
 ## Sections
@@ -162,7 +162,7 @@ Everything under `solver` is *experimental*. These settings belong to the physic
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `folder` | Where run folders are created | `runs` |
-| `record_env` | Index of the environment saved for replay, or none | 0 |
+| `record_env` | Index of the environment saved for replay, or `null` for none. Its counted episodes are kept, 20 frames per simulated second | 0 |
 | `checkpoint_minutes` | Time between checkpoints | 10 |
 
 A resumed run keeps its finished episodes. Those that were still going start again from their beginning, with the same starting conditions.
@@ -194,7 +194,7 @@ Within one major version, older files keep loading. If a later major version can
 
 ## Security
 
-An import path in `type` runs code from that location. That is fine for a file on your own machine. Runs started through the HTTP API may only use names registered on the server, never import paths.
+An import path in `type` runs code from that location. That is fine for a file on your own machine. Runs started through the HTTP API can never use import paths. They can use your own class once the server was started with [`--allow module:Class`](http-api.md#access), under the name `Class`. `hrisim run` takes the same option.
 
 ## Open decisions
 

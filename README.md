@@ -2,22 +2,24 @@
 
 A GPU-parallel simulator for testing how robot arms behave around zones they must not enter, including zones that move with a human.
 
-> **Status: early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. The website follows, see the [plan](docs/plan/README.md). `hrisim` is a working name.
+> **Status: early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. A website starts, stops and shows runs. Continuing stopped runs and a first release [come next](docs/plan/README.md). `hrisim` is a working name.
 
 ## Try it
 
 You need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU on Linux or WSL2.
 
 ```sh
+uv run hrisim serve                                  # the website, at http://localhost:8000
 uv run hrisim run examples/reach.yaml                # reach random poses
 uv run hrisim run examples/reach_zones.yaml          # the same with zones, some of which get violated
 uv run hrisim run examples/reach_human.yaml          # a person reaches into the workspace
 uv run hrisim run examples/reach_human_filter.yaml   # the same with the safety filter
 uv run hrisim run examples/pick_and_place.yaml       # move a cube; pick_and_place_osc.yaml uses torque control
+uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run
 uv run pytest                                        # all tests, also without a GPU
 ```
 
-The first start downloads the robot and compiles the GPU code, which takes a few minutes. Results go to the `runs` folder: `episodes.csv` with one row per episode and `summary.json`.
+The first start downloads the robot and compiles the GPU code, which takes a few minutes. Results go to the `runs` folder: `episodes.csv` with one row per episode and `summary.json`. To let other computers use the website, start it with `--host 0.0.0.0`; it then [asks for a token](docs/interfaces/http-api.md#access).
 
 ## What it is for
 
@@ -32,9 +34,9 @@ You describe the robot, the task, the zones and the human in one config file, pl
 - **A simulated human** that reaches or walks into the workspace.
 - **One interface for controllers,** from a simple joint controller to a learned policy, with optional safety filters.
 - **Safety and task metrics,** such as violations, distance to the human, success rate and time to goal.
-- **A website** to start, stop and open runs, see all environments at a glance, and open one to watch it live with its metrics. Zones can be edited while a run is going.
+- **A website** to start, stop and open runs, see all environments at a glance, and open one to watch it live with its metrics. Zones can be edited while a run is going, and finished runs can be compared in MLflow.
 
-Camera-based perception, motion-capture humans and recorded replays are planned for after the first version.
+Camera-based perception and humans from motion capture are planned for after the first version.
 
 ## How it works
 

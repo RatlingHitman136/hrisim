@@ -41,8 +41,9 @@ def test_mistakes_across_sections():
 
 
 def test_documented_features_that_are_not_ready_say_so():
-    found = problems(run={"target_precision": 0.1}, output={"record_env": 0, "checkpoint_minutes": 5})
-    assert len(found) == 3 and all("not available yet" in p for p in found), found
+    found = problems(run={"target_precision": 0.1}, output={"checkpoint_minutes": 5})
+    assert len(found) == 2 and all("not available yet" in p for p in found), found
+    assert problems(output={"record_env": 8}) == ["output.record_env: there are only 8 environments, numbered from 0"]
 
 
 def test_mistakes_about_the_human_and_filters():
