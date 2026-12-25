@@ -39,7 +39,8 @@ A run is identified by the name of its folder, such as `reach-zones-20261215-103
 | `failed` | Ended by an error, or its program disappeared |
 
 - **Runs started with `hrisim run`** appear in the list too, can be watched, changed and stopped from the page, and count as using the GPU.
-- **Stopping a queued run** takes it out of the queue without running it. Nothing of it is kept.
+- **Stopping a queued run** takes it out of the queue without running it. Nothing of it is kept, unless it had already run before. Then it is as before it was queued.
+- **A stopped or failed run can go on** from its last [checkpoint](../architecture.md#starting-stopping-and-resuming). It waits in the queue like a new one. If its config names an import path, it can only go on in a terminal, with `hrisim resume`.
 - **Stopping a run that is still starting** ends it at once. It has no results yet.
 - **When the server stops, runs go on.** When it starts again, it finds every run through its folder, and the queue continues.
 - **A run whose program is gone** without saying how it ended is marked `failed`.
@@ -50,13 +51,14 @@ A run is identified by the name of its folder, such as `reach-zones-20261215-103
 | Method and path | What it does |
 | --- | --- |
 | `GET /` | The page |
-| `GET /api/runs` | All runs, newest first: id, name, state, episodes done and planned, success rate, start and end time, whether it was edited, and the error of a failed run |
+| `GET /api/runs` | All runs, newest first: id, name, state, episodes done and planned, success rate, start and end time, whether it was edited, whether it `can_resume`, and the error of a failed run |
 | `POST /api/runs` | Starts a run, or queues it. Body: `{"config": "<the config file as text>"}`. Answers `201` with the id, or `400` with the list of problems the config check found |
 | `GET /api/runs/{id}` | The run as in the list, plus `summary` once there is one, `num_envs`, and `recorded_env` if it can be replayed |
 | `POST /api/runs/{id}/stop` | Stops a running run after its current control step, or takes a queued one out of the queue. `409` if it is over |
+| `POST /api/runs/{id}/resume` | Puts a stopped or failed run into the queue, to go on from its last checkpoint. `409` if it cannot |
 | `GET /api/runs/{id}/grid` | The newest grid, see below. For a run that is over, it comes from `episodes.csv` |
 | `GET /api/runs/{id}/files/{name}` | `episodes.csv`, `summary.json`, `config.yaml`, `config.resolved.yaml`, `changes.jsonl` or `log.txt` |
-| `GET /api/examples` | The configs in the `examples` folder, to start from |
+| `GET /api/examples` | The examples that ship with the tool and those in your own `examples` folder, to start from |
 | `WebSocket /api/runs/{id}/live` | The run's live connection, see below |
 | `/api/runs/{id}/viewer/` | The 3D view of the open environment. For a run that is over, a replay of its recorded environment. One replay plays at a time |
 | `/mlflow/` | The MLflow interface, for looking only |
@@ -106,6 +108,7 @@ Next to the [results](metrics.md):
 | `status.json` | `state`, the program's `pid` and start time, `live_port` and `viewer_port` on this computer, `episodes_done`, `episodes_total`, start and end time, and the `error` of a failed run |
 | `log.txt` | What the program printed, for runs started by the server |
 | `changes.jsonl` | One line per zone change: `time_s` and the `change` |
+| `checkpoint.npz` | What a run needs to go on. A finished run has none |
 | `replay.npz` | The recorded environment, 20 frames per simulated second. `hrisim replay <folder>` shows it |
 
 ## MLflow
@@ -113,4 +116,4 @@ Next to the [results](metrics.md):
 Every run is logged to `mlflow.db` in the runs folder. `hrisim serve` also starts MLflow's own interface, and passes it on at `/mlflow/` behind the same token.
 
 - **There you can only look at runs.** MLflow's server can also delete runs, start jobs and run an assistant with access to the computer. Those requests are refused. To change something, start MLflow yourself: `uv run mlflow ui --backend-store-uri sqlite:///runs/mlflow.db`.
-- **A run that ended by force,** or was stopped while it was starting, stays "running" in MLflow, because it could not say goodbye. The run list shows it correctly.
+- **A run that ended by force,** or was stopped while it was starting, stays "running" in MLflow until it goes on, because it could not say goodbye. The run list shows it correctly.

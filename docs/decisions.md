@@ -42,3 +42,8 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-20 | Runs from the command line can be watched, changed and stopped on the page like any other | They have the same live connection |
 | 2026-12-20 | Stopping a queued run removes it without a trace | It never ran, so there is nothing to keep |
 | 2026-12-20 | The grid shows a violation even if the episode then succeeded | By default a violation does not end an episode, so a run with 10% violations looked like a full success |
+| 2026-12-20 | Tests run on your own computer only, not on GitHub | They need the GPU to check everything, and one person works on this so far |
+| 2026-12-20 | A resumed run makes its zone changes again from `changes.jsonl` | The file is there anyway, and nothing about zones has to be stored twice |
+| 2026-12-20 | A run whose config changed cannot be resumed | Its two parts would answer different questions |
+| 2026-12-20 | A single-robot controller is wrapped by a class of your own, not named in `params` | An import path in `params` would get past the rule that the website never runs import paths |
+| 2026-12-20 | The package is built with Hatchling instead of uv's own builder | It can include the `examples` folder, which the other cannot |

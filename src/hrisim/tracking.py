@@ -26,15 +26,19 @@ def flat(settings, prefix=""):
 
 
 class Tracker:
-    def __init__(self, folder, config, report=print):
-        self.report, self.on = report, False
+    def __init__(self, folder, config, report=print, run_id=None):
+        """run_id: MLflow's own id of this run, if it goes on after a break."""
+        self.report, self.on, self.run_id = report, False, run_id
         try:
             import mlflow
 
             self.mlflow = mlflow
             mlflow.set_tracking_uri(store(Path(folder).parent))
+            if mlflow.get_experiment_by_name(config.run.name) is None:  # its files go next to the runs, not into the folder you happen to be in
+                mlflow.create_experiment(config.run.name, artifact_location=(Path(folder).resolve().parent / "mlflow-files").as_uri())
             mlflow.set_experiment(config.run.name)
-            mlflow.start_run(run_name=folder.name, tags={"folder": str(Path(folder).resolve())})
+            run = mlflow.start_run(run_id=run_id, run_name=None if run_id else folder.name, tags={"folder": str(Path(folder).resolve())})
+            self.run_id = run.info.run_id
             mlflow.log_params({key: str(value)[:6000] for key, value in flat(config.resolved()).items()})
             self.on = True
         except Exception as error:

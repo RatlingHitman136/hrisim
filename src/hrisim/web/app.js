@@ -142,6 +142,8 @@ async function showRun(id) {
   $("stop").hidden = over
   $("stop").disabled = false
   $("stop").textContent = run.state === "queued" ? "Cancel" : "Stop"
+  $("resume").hidden = !run.can_resume
+  $("resume").disabled = false
   $("run-note").textContent = run.error ?? {
     queued: "Waits until the GPU is free.", starting: "The simulation is being prepared. The first time on a computer this takes a minute or two.",
   }[run.state] ?? ""
@@ -413,6 +415,12 @@ $("stop").onclick = async () => {
     await api(`runs/${run.id}/stop`, { method: "POST" })
     if (run?.state === "running") $("run-note").textContent = "Stopping. Finished episodes are kept."
   } catch (error) { $("run-note").textContent = error.message }
+  refresh()
+}
+
+$("resume").onclick = async () => {
+  $("resume").disabled = true
+  try { await api(`runs/${run.id}/resume`, { method: "POST" }) } catch (error) { $("run-note").textContent = error.message }
   refresh()
 }
 

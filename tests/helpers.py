@@ -1,8 +1,11 @@
 """Small controllers, filters and zone behaviors used by the tests."""
 
+from types import SimpleNamespace
+
+import numpy as np
 import torch
 
-from hrisim.controllers import Controller, JointPD
+from hrisim.controllers import Controller, JointPD, SingleRobot
 from hrisim.filters import Filter, Filtered
 from hrisim.zone_behaviors import ZoneBehavior
 
@@ -142,3 +145,58 @@ class GripperBreaksInEnvironmentTwo(JointPD):
         gripper = gripper.clone()
         gripper[2] = float("nan")
         return speed, gripper
+
+
+class Homes(Controller):
+    """Moves back to the home pose, gently at first, and closes the gripper after three steps."""
+
+    def __init__(self, context, params):
+        super().__init__(context, params)
+        self.steps = torch.zeros(context.num_envs, device=context.device)
+        self.home = torch.tensor(context.robot.home, device=context.device)
+
+    def reset(self, starting):
+        self.steps[starting] = 0
+
+    def act(self, observation):
+        self.steps += 1
+        command = 2 * (self.home - observation.robot.joint_position) * (self.steps / 10).clamp(max=1)[:, None]
+        return command, (self.steps < 3).float()
+
+
+class OneHomes:
+    """The same for one robot, written without knowing this project."""
+
+    def __init__(self, home):
+        self.home, self.steps = np.array(home), 0
+
+    def reset(self):
+        self.steps = 0
+
+    def act(self, observation):
+        self.steps += 1
+        command = 2 * (self.home - observation.robot.joint_position) * min(1, self.steps / 10)
+        observation.robot.joint_position[:] = 0  # rude, but must not reach the simulation
+        return (command, 0.0) if self.steps == 3 else command  # the opening stays until it says otherwise
+
+
+class WrappedHomes(SingleRobot):
+    def create(self):
+        return OneHomes(self.context.robot.home)
+
+
+class WrappedReader(SingleRobot):
+    """Remembers what one robot sees of everything."""
+
+    groups = ("zones", "human", "model")
+
+    def create(self):
+        return SimpleNamespace(act=self.look)
+
+    def look(self, see):
+        zones = see.zones
+        self.seen = {
+            "clearance": zones.clearance, "direction": zones.direction, "plane": zones.planes.direction, "link": zones.planes.link, "head": see.human.link_position,
+            "jacobian": see.model.ee_jacobian, "torque": see.robot.joint_torque, "opening": see.robot.gripper_opening, "time": see.meta.time, "source": see.meta.source,
+        }  # fmt: skip
+        return np.zeros(7)

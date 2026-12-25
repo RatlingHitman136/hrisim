@@ -38,6 +38,8 @@ from hrisim.tracking import store
 
 LOCAL = ("127.0.0.1", "localhost", "::1")
 PAGE = Path(__file__).parent.parent / "web"
+# Where the examples are when hrisim is installed, or runs from its project folder. Your own in ./examples come on top.
+EXAMPLES = (PAGE.parent / "examples", PAGE.parents[2] / "examples", Path("examples"))
 FILES = ("episodes.csv", "summary.json", "config.yaml", "config.resolved.yaml", "changes.jsonl", "log.txt")
 COOKIE = "hrisim_token"
 # The page may load nothing from elsewhere, and other pages may not show it inside themselves.
@@ -259,6 +261,11 @@ def create_app(runs, token=None, mlflow_port=None):
     def stop_run(id: str):
         return {"message": runs.stop(find(id))}
 
+    @app.post("/api/runs/{id}/resume")
+    def resume_run(id: str):
+        runs.resume(find(id))
+        return {"message": "put into the queue"}
+
     @app.get("/api/runs/{id}/grid")
     def grid(id: str):
         return runs.grid(find(id))
@@ -272,8 +279,8 @@ def create_app(runs, token=None, mlflow_port=None):
 
     @app.get("/api/examples")
     def examples():
-        # shortcut: they are found only when the server starts in the project folder; ship them with the package in stage 5
-        return [{"name": path.stem, "config": path.read_text()} for path in sorted(Path("examples").glob("*.yaml"))]
+        found = {path.stem: path for folder in EXAMPLES for path in folder.glob("*.yaml")}
+        return [{"name": name, "config": path.read_text()} for name, path in sorted(found.items())]
 
     @app.websocket("/api/runs/{id}/live")
     async def live(browser: WebSocket, id: str):

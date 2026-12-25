@@ -14,7 +14,7 @@ import numpy as np
 import torch
 import warp as wp
 
-from hrisim.folders import free_port
+from hrisim.folders import free_port, replacing
 from hrisim.physics import build_scene
 from hrisim.zones import BOX, CAPSULE, FREE, HALF_SPACE, KEEP_IN, SPHERE
 
@@ -141,6 +141,12 @@ class Recorder:
         self.frames, self.env, self.waiting, self.kept = Frames(simulation), env, [], []
         self.every = max(1, round(RECORD_EVERY_S / simulation.period))
 
+    def load(self, path):
+        """Go on from an earlier recording of the same run. The episode that was not finished starts again."""
+        with np.load(path) as data:
+            rows = data["frames"]
+        self.kept = [rows[rows[:, 1] < int(self.frames.sim.episode[self.env])]]
+
     def record(self, step):
         if step % self.every == 0 and self.env is not None:
             self.waiting.append(self.frames.pack(self.env))
@@ -151,18 +157,19 @@ class Recorder:
         if self.waiting:
             self.kept.append(torch.stack(self.waiting).cpu().numpy())
             self.waiting = []
-        if self.env is not None and int(sim.episode[self.env]) >= sim.config.run.episodes_per_env:
-            self.env = None  # its counted episodes are over
+        if self.env is not None and int(sim.episode[self.env]) >= sim.metrics.kept[1].shape[1]:
+            self.env = None  # its episodes that can count are over
 
     def save(self, path):
         self.keep()
         rows = np.concatenate(self.kept) if self.kept else np.zeros((0, self.frames.size), dtype=np.float32)
-        rows = rows[rows[:, 1] < self.frames.sim.config.run.episodes_per_env]  # only its counted episodes
+        rows = rows[rows[:, 1] < self.frames.sim.metrics.rounds]  # only its counted episodes
         layout = dict(robot_bodies=self.frames.robot_bodies, bodies=self.frames.bodies, people=self.frames.people, slots=self.frames.slots)
         # With the robot and the objects in it, playing it back needs neither the config nor your own classes.
         config = self.frames.sim.config
         objects = json.dumps([asdict(o) for o in config.task_class.objects(config.task_params)])
-        np.savez_compressed(path, frames=rows, robot=config.robot.type, objects=objects, **layout)
+        with replacing(path, "wb") as file:
+            np.savez_compressed(file, frames=rows, robot=config.robot.type, objects=objects, **layout)
 
 
 def replay(folder, port=None, speed=1.0):

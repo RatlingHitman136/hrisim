@@ -435,7 +435,8 @@ class Zones:
             windows = list(zone.active or [(0, 1e9)])
             wp.to_torch(self.set.window)[slot] = torch.tensor(windows + [(-1, -1)] * (self.widest - len(windows)), dtype=torch.float32)
             self.low[rows, slot], self.span[rows, slot] = low, high - low
-            self.values[rows, slot] = low + torch.rand(len(rows), 7, device=low.device) * (high - low)  # shortcut: a range is drawn outside the seeded streams
+            self.values[rows, slot] = low + torch.rand(len(rows), 7, device=low.device) * (high - low)  # shortcut: drawn outside the seeded streams, until the next reset
+            self.random |= bool((high != low).any())
             turn = torch.tensor(zone.orientation, dtype=torch.float32)
             wp.to_torch(self.set.turn)[rows, slot] = (turn / turn.norm()).to(low.device)
             on = wp.to_torch(self.set.on)

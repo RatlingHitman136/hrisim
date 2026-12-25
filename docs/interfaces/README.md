@@ -1,6 +1,6 @@
 # Public interfaces
 
-**Status: draft.** Anything here can change until version 0.1. From 1.0 the rules under [Stability](#stability) apply.
+**Status: draft.** Anything here can still change before version 1.0. From then on the rules under [Stability](#stability) apply.
 
 ## What is public
 

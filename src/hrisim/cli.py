@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 from hrisim.config import ConfigError, allow, load
+from hrisim.folders import read_json
 
 RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 
@@ -51,12 +52,14 @@ def replay(folder, port):
 def main(arguments=None):
     parser = argparse.ArgumentParser(prog="hrisim", description="Test robot arms around zones they must not enter.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, text in (("check", "check a config file without running it"), ("run", "run a config file")):
+    resume = "go on with a run that was stopped, failed or was ended by force"
+    for name, text in (("check", "check a config file without running it"), ("resume", resume), ("run", "run a config file")):
         command = commands.add_parser(name, help=text)
-        command.add_argument("file")
+        command.add_argument("folder" if name == "resume" else "file")
         own = "make your own controller, task, filter or zone behavior known under its class name. Can be repeated"
         command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
-    command.add_argument("--device", default="cuda:0", help="cuda:0 (default), or cpu, which is very slow")
+        if name != "check":
+            command.add_argument("--device", default="cuda:0", help="cuda:0 (default), or cpu, which is very slow")
     command.add_argument("--folder", help=argparse.SUPPRESS)  # used by the website server, which makes the folder itself
     command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
     command.add_argument("folder")
@@ -82,6 +85,10 @@ def main(arguments=None):
         from hrisim.server.app import serve
 
         return serve(options.host, options.port, options.token, options.allow)
+    if options.command == "resume":
+        options.file = Path(options.folder) / "config.yaml"
+        if source := read_json(Path(options.folder) / "status.json").get("source"):
+            sys.path.insert(0, source)  # where your own classes were when the run began
     try:
         config = load(options.file)
     except (ConfigError, OSError) as error:
@@ -92,6 +99,7 @@ def main(arguments=None):
         print(f"{options.file} is fine")
         return 0
 
+    from hrisim.checkpoint import FILE, CannotResume
     from hrisim.loop import SimulationError
     from hrisim.runner import run
 
@@ -99,13 +107,18 @@ def main(arguments=None):
         print("No NVIDIA GPU found. Use --device cpu for a small, slow test.", file=sys.stderr)
         return 1
     try:
-        folder, summary = run(config, options.file, options.device, lambda text: print(text, flush=True), options.folder)
+        folder, summary = run(config, options.file, options.device, lambda text: print(text, flush=True), options.folder, options.command == "resume")
+    except CannotResume as error:
+        print(f"Cannot resume: {error}", file=sys.stderr)
+        return 1
     except SimulationError as error:
         print(f"The run stopped: {error}", file=sys.stderr)
         return 1
     print()
     show(summary)
     print(f"Results         {folder}")
+    if (folder / FILE).exists():
+        print(f"To go on        hrisim resume {folder}")
     return 0
 
 

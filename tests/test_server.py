@@ -115,6 +115,36 @@ def test_a_run_ended_by_force_is_marked_failed_and_the_website_goes_on(site, tmp
     assert "No NVIDIA GPU found" in web.ask(f"/api/runs/{crash}")[1]["error"], "the last thing it printed says why"
 
 
+def test_a_stopped_run_goes_on_from_the_queue_and_cancelling_that_keeps_it(site, tmp_path):
+    web = site()
+    first, second = web.start("first")[1]["id"], web.start("second")[1]["id"]
+    until(lambda: web.state(first) == "running")
+    assert web.ask(f"/api/runs/{first}/resume", "POST")[0] == 409, "it still runs"
+    web.ask(f"/api/runs/{first}/stop", "POST")
+    until(lambda: web.state(second) == "running")
+    before, files = web.ask(f"/api/runs/{first}")[1], sorted(p.name for p in (tmp_path / first).iterdir())
+    assert before["can_resume"] and not web.ask(f"/api/runs/{second}")[1]["can_resume"]
+    assert web.ask(f"/api/runs/{first}/resume", "POST")[0] == 200 and web.state(first) == "queued"
+    assert web.ask(f"/api/runs/{first}/stop", "POST")[0] == 200
+    assert web.ask(f"/api/runs/{first}")[1] == before and sorted(p.name for p in (tmp_path / first).iterdir()) == files, "as if nothing had happened"
+    web.ask(f"/api/runs/{first}/resume", "POST")
+    web.ask(f"/api/runs/{second}/stop", "POST")
+    until(lambda: web.state(first) == "running")
+    assert read_json(tmp_path / first / "arguments.json")[0] == "resume"
+
+
+def test_a_run_with_an_import_path_goes_on_only_in_a_terminal(site, tmp_path):
+    web = site()
+    run = web.start()[1]["id"]
+    until(lambda: web.state(run) == "running")
+    web.ask(f"/api/runs/{run}/stop", "POST")
+    until(lambda: web.state(run) == "stopped")
+    config = tmp_path / run / "config.yaml"
+    config.write_text(config.read_text().replace("joint_pd", "helpers:Still"))
+    status, answer, _ = web.ask(f"/api/runs/{run}/resume", "POST")
+    assert status == 409 and "in a terminal: hrisim resume" in answer["error"] and web.state(run) == "stopped"
+
+
 def test_a_run_that_finishes_while_it_is_checked_is_not_marked_failed(tmp_path, monkeypatch):
     def gone(status):
         write_status(tmp_path / "run", {"state": "finished"})  # its last words, just before its program ended
@@ -144,6 +174,18 @@ def test_a_run_can_be_stopped_before_it_listens(site, tmp_path):
     until(lambda: web.state(run) == "starting")
     assert web.ask(f"/api/runs/{run}/stop", "POST")[0] == 200 and web.state(run) == "stopped"
     assert not alive(read_json(tmp_path / run / "status.json"))
+
+
+def test_examples_are_there_in_every_folder_and_yours_come_on_top(site, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    web = site()
+    names = {example["name"] for example in web.ask("/api/examples")[1]}
+    assert {"reach", "reach_human", "pick_and_place"} <= names
+    (tmp_path / "examples").mkdir()
+    for name in ("mine", "reach"):
+        (tmp_path / "examples" / f"{name}.yaml").write_text("# mine")
+    examples = {example["name"]: example["config"] for example in web.ask("/api/examples")[1]}
+    assert examples.keys() == names | {"mine"} and examples["reach"] == "# mine"
 
 
 def test_runs_of_older_versions_are_listed(site, tmp_path):

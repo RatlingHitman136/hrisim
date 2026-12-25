@@ -16,7 +16,7 @@ from websockets.sync.server import serve
 from hrisim.folders import process_start, write_status
 
 command, target = sys.argv[1], Path(sys.argv[2])
-folder = Path(sys.argv[sys.argv.index("--folder") + 1]) if command == "run" else target
+folder = Path(sys.argv[sys.argv.index("--folder") + 1]) if command == "run" else target  # resume and replay name the folder itself
 port = int(sys.argv[sys.argv.index("--port") + 1]) if command == "replay" else 0
 (folder / "arguments.json").write_text(json.dumps(sys.argv[1:]))
 if "name: crash" in (folder / "config.yaml").read_text():
@@ -41,6 +41,7 @@ def talk(connection):
         request = json.loads(message)
         connection.send(json.dumps({"type": "answer", "ok": True, "message": "stopping after this control step", "request": request}))
         if request.get("stop"):
+            (folder / "checkpoint.npz").write_text("")
             (folder / "episodes.csv").write_text("environment,episode,result,violated\n1,0,timeout,0\n1,1,success,1\n")
             write_status(folder, status | {"state": "stopped", "ended": time.time()})
             os._exit(0)
@@ -51,7 +52,7 @@ def first(connection, offered):
 
 
 with serve(talk, "127.0.0.1", port, process_request=page, select_subprotocol=first) as server:
-    if command == "run":
+    if command != "replay":
         own = server.socket.getsockname()[1]
         write_status(folder, status | {"state": "running", "live_port": own, "viewer_port": own})
     server.serve_forever()

@@ -13,7 +13,6 @@ from hrisim import robots
 
 SHAPES = ("sphere", "capsule", "box", "half_space")
 LATER = "is described in the docs but not available yet"
-NOT_YET = {"run.target_precision", "output.checkpoint_minutes"}
 HUMAN_LINKS = (
     "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
 )  # fmt: skip
@@ -129,12 +128,21 @@ class Zone(Params):
         return [f"{self.name}_{link}" for link in HUMAN_LINKS] if self.attach_to == "human" else [self.name]
 
 
+class TargetPrecision(Params):
+    """Keep adding rounds of episodes until a metric is known this well."""
+
+    metric: str
+    half_width: float = Field(gt=0)  # of its 95% confidence interval
+    max_rounds: int = Field(ge=1)  # episodes per environment at most
+
+
 class Run(Params):
     name: str = Field(pattern=r"^[\w-]+$")
     seed: int = Field(ge=0, lt=2**31)
     num_envs: int = Field(1024, ge=1)
     episodes_per_env: int = Field(ge=1)
     episode_length_s: float = Field(gt=0)
+    target_precision: TargetPrecision | None = None
 
 
 class RobotSection(Params):
@@ -193,6 +201,7 @@ class PhysicsSection(Params):
 class Output(Params):
     folder: str = "runs"
     record_env: int | None = Field(0, ge=0)  # the environment kept for replay, or None
+    checkpoint_minutes: float = Field(10, gt=0)
 
 
 SECTIONS = {
@@ -264,7 +273,7 @@ def _validate(model, data, *where):
         for e in error.errors():
             place, message = _place(*where, *e["loc"]), e["msg"].removeprefix("Value error, ")
             if e["type"] == "extra_forbidden":
-                message = LATER if place in NOT_YET else "unknown key"
+                message = "unknown key"
             elif e["type"] == "missing":
                 message = "is required"
             elif e["type"] == "string_pattern_mismatch":
@@ -375,6 +384,13 @@ def check(raw, imports=True):
     physics, controller, run, zones, output = (parts[n] for n in ("physics", "controller", "run", "zones", "output"))
     if run and output and output.record_env is not None and output.record_env >= run.num_envs:
         problems.append(f"output.record_env: there are only {run.num_envs} environments, numbered from 0")
+    if run and (target := run.target_precision):
+        from hrisim.results import METRICS
+
+        if target.metric not in METRICS:
+            problems.append(f"run.target_precision.metric: unknown metric '{target.metric}'. Known: {', '.join(METRICS)}")
+        if target.max_rounds < run.episodes_per_env:
+            problems.append(f"run.target_precision.max_rounds: must be at least episodes_per_env, {run.episodes_per_env}")
     if physics and controller and physics.rate_hz % controller.rate_hz:
         problems.append(f"physics.rate_hz: {physics.rate_hz} is not a whole multiple of controller.rate_hz, {controller.rate_hz}")
     if run and controller and run.episode_length_s * controller.rate_hz < 1:

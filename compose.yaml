@@ -1,0 +1,24 @@
+# docker compose up, then open the link that it prints.
+# Needs an NVIDIA GPU and the NVIDIA Container Toolkit: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/
+services:
+  hrisim:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8000:8000"  # this computer only; "8000:8000" opens it to the network
+    environment:
+      HRISIM_TOKEN: ${HRISIM_TOKEN:-}  # a random one if empty
+    volumes:
+      - ./runs:/app/runs
+      - ./examples:/app/examples
+      - cache:/cache  # compiled GPU code, so that only the first run has to wait for it
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  cache:

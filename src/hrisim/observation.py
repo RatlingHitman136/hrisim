@@ -43,7 +43,8 @@ class RobotGroup(SimpleNamespace):
 
     @property
     def joint_torque(self):
-        return (self._physics.drive_torque + self._physics.applied)[:, : self._physics.arm]
+        arm = slice(self._physics.arm)  # only the arm: a human adds columns to one of the two
+        return self._physics.drive_torque[:, arm] + self._physics.applied[:, arm]
 
     @property
     def gripper_opening(self):

@@ -180,7 +180,7 @@ class Live:
     def grid(self):
         """Per environment: what is happening now, the result of its last counted episode (-1 if none), whether that one
         violated a zone, and how many are done."""
-        sim, per_env = self.sim, self.sim.config.run.episodes_per_env
+        sim, per_env = self.sim, self.sim.metrics.rounds
         done = sim.episode.long().clamp(max=per_env)
         newest = (done - 1).clamp(min=0)[:, None]
         last = torch.where(done > 0, sim.metrics.result.gather(1, newest)[:, 0], -1)

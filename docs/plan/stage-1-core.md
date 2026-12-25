@@ -59,4 +59,4 @@ What was learned:
 
 - **Two capsules are worth it on six links.** The largest overhang on moving links fell from 45 to 33 mm.
 - **The direction away from a zone needs care.** When a link runs through a box, two sides can be equally close, and moving away from only one gains nothing. The sides are now mixed. This matters for the safety filter in stage 2.
-- **Results are written only at the end of a run.** An interrupted run keeps nothing until checkpoints arrive in stage 5.
+- **Results are written only at the end of a run.** An interrupted run kept nothing until checkpoints arrived in stage 5.

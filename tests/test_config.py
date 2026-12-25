@@ -40,9 +40,10 @@ def test_mistakes_across_sections():
     assert "is not a" in problems(controller={"type": "pathlib:Path"})[0]
 
 
-def test_documented_features_that_are_not_ready_say_so():
-    found = problems(run={"target_precision": 0.1}, output={"checkpoint_minutes": 5})
-    assert len(found) == 2 and all("not available yet" in p for p in found), found
+def test_mistakes_about_precision_and_output():
+    target = {"metric": "success", "half_width": 0.1, "max_rounds": 1}
+    found = problems(run={"target_precision": target}, output={"checkpoint_minutes": 0})
+    assert len(found) == 3 and "greater than 0" in found[0] and "unknown metric 'success'" in found[1] and "at least episodes_per_env, 2" in found[2], found
     assert problems(output={"record_env": 8}) == ["output.record_env: there are only 8 environments, numbered from 0"]
 
 

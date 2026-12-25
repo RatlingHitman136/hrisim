@@ -165,7 +165,36 @@ Torque controllers such as operational-space control cannot use this filter. Com
 
 ## Controllers that cannot run as a batch
 
-A controller written for a single robot can run through a wrapper. The wrapper calls it once per environment, with that environment's values as NumPy arrays on the CPU. This is slow and meant for a handful of environments, for example to try an existing controller before porting it.
+A controller written for a single robot can run through a wrapper, `SingleRobot`. It makes one of them per environment and calls them one after the other. This is slow and meant for a handful of environments, for example to try an existing controller before porting it.
+
+```python
+import numpy as np
+
+from hrisim.controllers import SingleRobot
+
+
+class Homing:
+    """Your controller. It knows one robot and nothing about this tool."""
+
+    def __init__(self, home):
+        self.home = np.array(home)
+
+    def act(self, see):
+        return 2.0 * (self.home - see.robot.joint_position)
+
+
+class ManyHoming(SingleRobot):
+    mode = "joint_velocity"
+
+    def create(self):
+        return Homing(self.context.robot.home)
+```
+
+- **`create`** returns a new controller for one robot. It can use `self.context` and `self.params`.
+- **`act`** gets the same observation as any controller, but as NumPy arrays without the first dimension, so `joint_position` has 7 values. It returns one command, or a command and a gripper opening.
+- **`reset`**, if your controller has it, is called without arguments before each new episode.
+- **`mode` and `groups`** belong to the wrapper, as for any controller.
+- Values are copies, so changing them has no effect on the simulation.
 
 ## Open decisions
 

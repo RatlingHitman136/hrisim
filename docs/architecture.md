@@ -107,13 +107,18 @@ The human section calculates the motion and copies it into the Newton model as b
 | Queued | Waiting for the GPU |
 | Starting | Its program is preparing the simulation |
 | Running | Being simulated |
-| Stopped | Ended by you, can be resumed |
+| Stopped | Ended by you, can be continued |
 | Finished | All episodes are done |
-| Failed | Ended by an error, can be resumed from the last checkpoint |
+| Failed | Ended by an error, can be continued from the last checkpoint |
 
 Runs started from the website can only use your own controllers and tasks if the server [was started with them](interfaces/http-api.md#access).
 
-Stopping finishes the current control step and keeps the finished episodes. Checkpoints and resuming are not built yet, they [come in stage 5](plan/stage-5-release.md). Then stopping also saves a checkpoint. A checkpoint holds the finished episodes, the counters and any zone edits. Episodes that were still going start again from their beginning with the same starting conditions, so controllers need no code for saving or loading.
+Stopping finishes the current control step and keeps the finished episodes. `hrisim resume <run folder>`, or *Continue* on the website, goes on from there.
+
+- **A checkpoint** is written every 10 minutes, and when a run is stopped or fails. It holds the finished episodes and the counters. The result files and the recording are brought up to date with it, so a run ended by force is missing only its last minutes.
+- **Unfinished episodes** start again from their beginning with the same starting conditions, so controllers need no code for saving or loading.
+- **Zone changes** are made again when the run goes on, in the order in which they are in `changes.jsonl`.
+- **The config must be the same.** A run whose config was changed is refused, because its two parts would not fit together.
 
 ## Results
 

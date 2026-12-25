@@ -6,7 +6,7 @@ Every run writes two result files to its folder. Both use SI units.
 
 ## `episodes.csv`
 
-One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows. Extra episodes of fast environments are left out. A stopped run has rows only for its finished episodes. An empty cell means that the value does not exist for this episode.
+One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, or more rounds with [`target_precision`](run-config.md#run). Extra episodes of fast environments are left out. A stopped run has rows only for its finished episodes. An empty cell means that the value does not exist for this episode.
 
 | Column | Meaning |
 | --- | --- |
@@ -41,11 +41,12 @@ A task can add columns of its own after these, such as `target_step_reached` in 
 | `run` | Name of the run |
 | `episodes` | Number of finished episodes in `total` and per result, and how many were `planned`. They differ only for a stopped run |
 | `edited`, `changes` | Whether zones were changed during the run, and how often. The changes are in `changes.jsonl` |
-| `rejected_starts` | Draws that were not a fair start |
+| `rejected_starts` | Draws that were not a fair start. Slightly too high if the run was resumed |
 | `metrics` | One entry per metric, see below |
 | `zones` | Violation rate of each zone |
 | `warnings` | For example more than 1% invalid episodes |
-| `speed` | Simulated time, real time and how many times faster than real time the run was |
+| `target_precision` | Only with that setting: what was asked for, the number of `rounds`, and whether it was `reached` |
+| `speed` | Simulated time, real time and how many times faster than real time the run was. Breaks between two parts of a run do not count |
 
 Each metric has a `value`, the ends of its 95% confidence interval (`low`, `high`), and the number of `episodes` it is based on. Invalid episodes are never included.
 

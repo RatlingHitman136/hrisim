@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import torch
 import warp as wp
 
-from hrisim import randomness, robots
+from hrisim import randomness, results, robots
 from hrisim.grasp import Grasp, box_capsule
 from hrisim.human import FAR, Human
 from hrisim.kinematics import ForwardKinematics, InverseKinematics, recorded
@@ -55,7 +55,9 @@ class Simulation:
         self.task = config.task_class(SimpleNamespace(**context, forward_kinematics=forward, **task_context), config.task_params)
         self.objects = task_context["objects"]
         extra = list(self.task.extra_metrics())
-        self.metrics = Metrics(n, config.run.episodes_per_env, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra)
+        target = config.run.target_precision
+        most = target.max_rounds if target else config.run.episodes_per_env
+        self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra)
         inverse = lambda: InverseKinematics(self.robot, n, device)
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
@@ -222,10 +224,18 @@ class Simulation:
         self.draw.masked_fill_(self.ended, 0)
 
     def done(self):
-        """Whether every environment has finished its episodes. This waits for the GPU, so call it only now and then."""
+        """Whether every environment has finished its episodes, and the results are as precise as asked for.
+
+        This waits for the GPU, so call it only now and then.
+        """
         if (self.draw >= MOST_DRAWS).any():
             raise SimulationError(self.explain_unfair_start())
-        return bool((self.episode >= self.config.run.episodes_per_env).all())
+        target, metrics = self.config.run.target_precision, self.metrics
+        while (self.episode >= metrics.rounds).all():
+            if target is None or metrics.rounds >= target.max_rounds or results.precise(metrics, target):
+                return True
+            metrics.count_rounds(metrics.rounds + 1)  # only now, when the last round is complete: quick episodes must not count more
+        return False
 
     def explain_unfair_start(self):
         env = int(self.draw.argmax())

@@ -109,6 +109,40 @@ Goals are made by drawing joint positions and calculating where they put the end
 
 The cube starts at a random place and turn. Lifting follows the cube until it is grasped, so a cube that was nudged is still found. The task adds `target_step` (0 to 6) to the `task` group, and `target_step_reached` to the results, which shows how far failed and timed-out episodes got.
 
+## Writing your own task
+
+This is a complete task: touch a random point in a box in front of the robot.
+
+```python
+import torch
+
+from hrisim.tasks import Task
+
+
+class Touch(Task):
+    class Params(Task.Params):
+        tolerance: float = 0.02  # meters
+
+    def __init__(self, context, params):
+        super().__init__(context, params)
+        self.point = torch.zeros(context.num_envs, 3, device=context.device)
+        self.down = torch.tensor([[1.0, 0.0, 0.0, 0.0]], device=context.device).expand(context.num_envs, 4)  # the gripper points down
+
+    def reset(self, starting, random):
+        low, high = (torch.tensor(corner, device=self.point.device) for corner in ((0.35, -0.25, 0.2), (0.6, 0.25, 0.5)))
+        drawn = low + (high - low) * random.uniform(3)  # a new point for everyone, but only those who start take it
+        self.point[:] = torch.where(starting[:, None], drawn, self.point)
+
+    def goal(self):
+        return self.point, self.down
+
+    def status(self, observation):
+        touched = (observation.robot.ee_position - self.point).norm(dim=1) < self.params.tolerance
+        return touched, torch.zeros_like(touched)  # it can only succeed or run out of time
+```
+
+Save it as `my_tasks.py` next to your config file and use it with `type: my_tasks:Touch`. On the website it is `type: Touch`, after starting it with `hrisim serve --allow my_tasks:Touch`.
+
 ## Rules
 
 - A task must treat all environments independently. Nothing in one may depend on another.

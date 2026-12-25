@@ -2,7 +2,7 @@
 
 A GPU-parallel simulator for testing how robot arms behave around zones they must not enter, including zones that move with a human.
 
-> **Status: early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. A website starts, stops and shows runs. Continuing stopped runs and a first release [come next](docs/plan/README.md). `hrisim` is a working name.
+> **Status: version 0.1, early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. Anything may still change. `hrisim` is a working name.
 
 ## Try it
 
@@ -16,8 +16,11 @@ uv run hrisim run examples/reach_human.yaml          # a person reaches into the
 uv run hrisim run examples/reach_human_filter.yaml   # the same with the safety filter
 uv run hrisim run examples/pick_and_place.yaml       # move a cube; pick_and_place_osc.yaml uses torque control
 uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run
+uv run hrisim resume runs/<folder>                   # go on with a run that was stopped or crashed
 uv run pytest                                        # all tests, also without a GPU
 ```
+
+The [quick start](docs/quick-start.md) goes through this step by step, up to your own controller.
 
 The first start downloads the robot and compiles the GPU code, which takes a few minutes. Results go to the `runs` folder: `episodes.csv` with one row per episode and `summary.json`. To let other computers use the website, start it with `--host 0.0.0.0`; it then [asks for a token](docs/interfaces/http-api.md#access).
 
@@ -27,7 +30,7 @@ A robot arm that shares its space with a person has to finish its task without e
 
 You describe the robot, the task, the zones and the human in one config file, plug in a controller, and get safety and task metrics back.
 
-## Planned features
+## Features
 
 - **Many environments at once** on a single GPU, each with its own random starting conditions.
 - **Restriction zones** to stay out of or stay inside, fixed in place or attached to a moving human.
@@ -74,6 +77,7 @@ An NVIDIA GPU is needed for full speed. Development targets an RTX 4070 Super wi
 
 ## Documentation
 
+- [Quick start](docs/quick-start.md): from nothing to your own controller
 - [Documentation index](docs/README.md)
 - [Architecture](docs/architecture.md): the parts inside the tool and how they work together
 - [Public interfaces](docs/interfaces/README.md): how to describe a run and connect your own controller, zones or task

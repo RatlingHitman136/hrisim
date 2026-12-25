@@ -36,10 +36,7 @@ zones:
 
 ## Not available yet
 
-These are described here but rejected by the config check for now. The [plan](../plan/README.md) says when they arrive.
-
-- `run.target_precision`, `output.checkpoint_minutes`
-- Zones attached to task objects
+Zones attached to task objects are described here but rejected by the config check for now.
 
 ## Sections
 
@@ -78,7 +75,17 @@ An environment that completes its episodes early keeps simulating until the othe
 
 ![Four environments that each complete three episodes: extra episodes in the faster environments are not counted, and an invalid episode is not repeated](../images/episode-counting.svg)
 
-**`target_precision`** names a metric, the half-width its 95% confidence interval must reach, and a maximum number of rounds. One round is one more episode in every environment. Stopping as soon as the interval looks narrow makes it slightly optimistic, so the results record that this rule was used.
+**`target_precision`** keeps a run going until a result is known well enough:
+
+```yaml
+run:
+  episodes_per_env: 5  # at least this many
+  target_precision: {metric: violation_rate, half_width: 0.005, max_rounds: 50}
+```
+
+- `metric` is any [metric of the summary](metrics.md#summaryjson), except those a task adds. `half_width` is how far its 95% confidence interval may reach to each side. `max_rounds` is the most episodes per environment.
+- One round is one more episode in every environment. The precision is checked only when all environments have completed a round, so quick episodes do not count more than slow ones.
+- Stopping as soon as the interval is narrow makes it slightly optimistic, so the results record that this rule was used.
 
 **Seeds.** The starting conditions of environment *i* in episode *k* depend only on the seed, *i* and *k*. Adding environments therefore does not change the conditions of the existing ones.
 
@@ -163,7 +170,7 @@ Everything under `solver` is *experimental*. These settings belong to the physic
 | --- | --- | --- |
 | `folder` | Where run folders are created | `runs` |
 | `record_env` | Index of the environment saved for replay, or `null` for none. Its counted episodes are kept, 20 frames per simulated second | 0 |
-| `checkpoint_minutes` | Time between checkpoints | 10 |
+| `checkpoint_minutes` | Time between [checkpoints](../architecture.md#starting-stopping-and-resuming), in real minutes | 10 |
 
 A resumed run keeps its finished episodes. Those that were still going start again from their beginning, with the same starting conditions.
 

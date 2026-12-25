@@ -67,8 +67,8 @@ def _count(
 
 
 class Metrics:
-    def __init__(self, num_envs, episodes, slots, physics, robot, human, near_distance, dt, period, device, extra=()):
-        """extra: names of the task's own metrics."""
+    def __init__(self, num_envs, episodes, most, slots, physics, robot, human, near_distance, dt, period, device, extra=()):
+        """episodes: how many count per environment, at first. most: how many could. extra: names of the task's own metrics."""
         self.names = VALUES + tuple(extra)
         self.n, self.dt, self.period, self.physics, self.device, self.near_distance = num_envs, dt, period, physics, device, near_distance
         self.ee = physics.body_names.index(robot.end_effector)
@@ -84,10 +84,14 @@ class Metrics:
         zeros = lambda *size, dtype=torch.float32: torch.zeros(num_envs, *size, device=self.held.device, dtype=dtype)
         self.steps, self.clamped, self.filtered, self.no_safe = (zeros(dtype=torch.long) for _ in range(4))
         self.velocity, self.acceleration, self.jerk = zeros(3), zeros(3), zeros()
-        # One place for every counted episode, filled in as episodes end. Extra episodes have no place.
-        self.values = zeros(episodes, len(self.names))
-        self.result = torch.full((num_envs, episodes), -1, dtype=torch.long, device=self.held.device)
-        self.zone = zeros(episodes, slots, dtype=torch.bool)
+        # One place for every episode that can count, filled in as episodes end. Extra episodes have no place.
+        self.kept = zeros(most, len(self.names)), torch.full((num_envs, most), -1, dtype=torch.long, device=self.held.device), zeros(most, slots, dtype=torch.bool)
+        self.count_rounds(episodes)
+
+    def count_rounds(self, rounds):
+        """From now on, the first `rounds` episodes of every environment count. `values`, `result` and `zone` show only these."""
+        self.rounds = rounds
+        self.values, self.result, self.zone = (kept[:, :rounds] for kept in self.kept)
 
     def start(self, starting):
         for name, total in self.totals.items():
@@ -116,8 +120,7 @@ class Metrics:
             total += happened & going
 
     def finish(self, finished, result, episode, draws, stops, extra=None):
-        """extra: the task's own metrics, one column each."""
-        """Write down the episodes that just ended, unless they are extra ones."""
+        """Write down the episodes that just ended, unless they are extra ones. extra: the task's own metrics, one column each."""
         t, steps = self.totals, (self.steps - 1).clamp(min=1)
         nothing = torch.full_like(t["low"], float("nan"))
         row = torch.stack([
@@ -137,8 +140,8 @@ class Metrics:
             stops.float(),
             *([] if extra is None else extra.float().unbind(1)),
         ], dim=1)  # fmt: skip
-        episodes = self.result.shape[1]
-        here = (torch.arange(episodes, device=episode.device) == episode[:, None]) & finished[:, None]
-        self.values[:] = torch.where(here[..., None], row[:, None], self.values)
-        self.zone[:] = torch.where(here[..., None], t["zone"][:, None] > 0, self.zone)
-        self.result[:] = torch.where(here, result[:, None], self.result)
+        values, results, zone = self.kept
+        here = (torch.arange(results.shape[1], device=episode.device) == episode[:, None]) & finished[:, None]
+        values[:] = torch.where(here[..., None], row[:, None], values)
+        zone[:] = torch.where(here[..., None], t["zone"][:, None] > 0, zone)
+        results[:] = torch.where(here, result[:, None], results)

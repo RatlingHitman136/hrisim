@@ -8,7 +8,7 @@ Five stages. Each one can be tested and checked on its own.
 | [2. Safety](stage-2-safety.md) | Add the human, and measure and prevent violations. | Done on 2026-12-15 |
 | [3. Manipulation](stage-3-manipulation.md) | Pick up and place an object, using two different controllers. | Done on 2026-12-15 |
 | [4. Website](stage-4-website.md) | Start, stop, watch and compare runs in the browser. | Done on 2026-12-20 |
-| [5. Release](stage-5-release.md) | Someone else can install it, trust it and continue a stopped run. | Not started |
+| [5. Release](stage-5-release.md) | Someone else can install it, trust it and continue a stopped run. | Done on 2026-12-20, containers not tried |
 
 ## Rules for every stage
 

@@ -25,6 +25,7 @@ from hrisim.config import ConfigError, check
 from hrisim.folders import alive, new_folder, process_start, read_json, write_status
 
 ACTIVE = ("starting", "running")  # these use the GPU
+CHECKPOINT = "checkpoint.npz"  # what a run can go on from, see checkpoint.py
 ALL_DONE = 2  # see "Grid codes" in docs/interfaces/http-api.md
 
 
@@ -85,9 +86,10 @@ class Runs:
         status = self.status(folder)
         summary = {} if status.get("state") in ("queued", *ACTIVE) else read_json(folder / "summary.json")
         episodes, rate = summary.get("episodes", {}), summary.get("metrics", {}).get("success_rate", {})
+        state = status.get("state") or ("finished" if summary else "failed")  # runs of older versions have no status.json
         return {
             "id": folder.name, "name": re.sub(r"-\d{8}-\d{6}(-\d+)?$", "", folder.name),
-            "state": status.get("state") or ("finished" if summary else "failed"),  # runs of older versions have no status.json
+            "state": state, "can_resume": state in ("stopped", "failed") and (folder / CHECKPOINT).exists(),
             "episodes_done": episodes.get("total", status.get("episodes_done")),
             "episodes_total": episodes.get("planned", status.get("episodes_total", episodes.get("total"))),
             "success_rate": rate.get("value", status.get("success_rate")), "edited": summary.get("edited", False),
@@ -138,6 +140,19 @@ class Runs:
         self.start_next()
         return folder.name
 
+    def resume(self, folder):
+        """Put a run that ended early back into the queue, to go on from its last checkpoint. Raises NotPossible."""
+        with self.lock:
+            if not self.describe(folder)["can_resume"]:
+                raise NotPossible("only a stopped or failed run with a checkpoint can go on")
+            _, problems = check(yaml.safe_load((folder / "config.yaml").read_text()), imports=False)
+            if problems:  # it may name your own classes by their import path, which must not run from here
+                raise NotPossible(f"not from here, but in a terminal: hrisim resume {folder}. {problems[0]}")
+            status = self.status(folder)
+            kept = {key: value for key, value in status.items() if key not in ("ended", "error")}
+            write_status(folder, kept | {"state": "queued", "queued": time.time(), "earlier": status})
+        self.start_next()
+
     def start_next(self):
         """Start the run that has waited longest, unless another one uses the GPU."""
         with self.lock:
@@ -147,9 +162,10 @@ class Runs:
                 return
             folder = self.folder / waiting[-1]["id"]
             own = [part for name in self.allow for part in ("--allow", name)]
+            task = ["resume", folder] if (folder / CHECKPOINT).exists() else ["run", folder / "config.yaml", "--folder", folder]
             with open(folder / "log.txt", "ab") as log:  # a file, so that the run can go on without this server
                 program = subprocess.Popen(
-                    [*self.command, "run", folder / "config.yaml", "--folder", folder, *own], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                    [*self.command, *task, *own], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                     start_new_session=True,  # otherwise Ctrl+C in the server's terminal would reach it too
                 )  # fmt: skip
             # The program needs seconds to load before it writes its own status, so this one is never the later of the two.
@@ -160,6 +176,9 @@ class Runs:
         """Stop a run, or take it out of the queue. Returns what happened, for people. Raises NotPossible."""
         with self.lock:
             status = self.status(folder)
+            if status.get("state") == "queued" and "earlier" in status:  # it ran before, so everything in it stays
+                write_status(folder, status["earlier"])
+                return "taken out of the queue"
             if status.get("state") == "queued":
                 shutil.rmtree(folder)  # it never ran, so there is nothing in it but the config
                 return "taken out of the queue"

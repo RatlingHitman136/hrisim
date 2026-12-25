@@ -3,6 +3,7 @@
 The website server imports this too, so it must stay free of PyTorch, Warp and Newton.
 """
 
+import contextlib
 import json
 import socket
 import time
@@ -41,11 +42,19 @@ def alive(status):
     return started is not None and started == status.get("process_start")
 
 
+@contextlib.contextmanager
+def replacing(path, mode="w"):
+    """Opens a file that takes the place of `path` once it is complete, so that nobody ever finds half of it."""
+    part = path.with_name(path.name + ".part")
+    with open(part, mode, newline=None if "b" in mode else "") as file:
+        yield file
+    part.replace(path)
+
+
 def write_status(folder, status):
-    """status.json tells others, such as the website server, how the run is doing. Replaced at once, never half written."""
-    part = folder / "status.json.part"
-    part.write_text(json.dumps(status, indent=2) + "\n")
-    part.replace(folder / "status.json")
+    """status.json tells others, such as the website server, how the run is doing."""
+    with replacing(folder / "status.json") as file:
+        file.write(json.dumps(status, indent=2) + "\n")
 
 
 def read_json(path):
