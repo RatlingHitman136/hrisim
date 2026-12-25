@@ -112,7 +112,7 @@ class Live:
         self.sim, self.channel, self.viewer, self.log = simulation, channel, viewer, log
         self.frames, self.open, self.changes = Frames(simulation), 0, []
         self.shown = self.counted = 0.0
-        self.has_objects = bool(simulation.grasp)
+        self.has_objects = simulation.objects.position.shape[1] > 0
 
     def handle(self, simulated_s):
         """Apply the requests that came in. Returns True if the run should stop."""
@@ -192,10 +192,10 @@ class Live:
 
     def send_env(self):
         sim, env = self.sim, self.open
-        totals, robot = sim.metrics.totals, sim.robot_view
-        target = sim.objects.position[env, 0] if self.has_objects else robot.ee_position[env]
+        totals, main = sim.metrics.totals, sim.metrics.main
+        target = sim.objects.position[env, 0] if self.has_objects else sim.physics.body_q[env, main, :3]
         numbers = torch.stack([
-            totals["window"][env], totals["window_near"][env], robot.ee_linear_velocity[env].norm(), (target - sim.task.goal()[0][env]).norm(),
+            totals["window"][env], totals["window_near"][env], sim.physics.body_qd[env, main, :3].norm(), (target - sim.task.goal()[0][env]).norm(),
             sim.episode[env].float(), (totals["violated"][env] > 0).float(),
         ])  # fmt: skip
         row = torch.cat([numbers, self.frames.pack(env)]).cpu().numpy()

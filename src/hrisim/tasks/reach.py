@@ -10,6 +10,8 @@ from hrisim.tasks.base import Task
 class Reach(Task):
     """Move the end effector to a random pose and stay there for a moment."""
 
+    needs = ("end_effector", "fixed_base")
+
     class Params(Params):
         spread: float = Field(0.6, gt=0)  # goals come from joint positions up to this far from home, in radians
         position_tolerance: float = Field(0.01, gt=0)  # meters

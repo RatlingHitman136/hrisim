@@ -10,6 +10,7 @@ A controller turns one observation into one command for every environment. A saf
 | --- | --- | --- |
 | Command mode | Yes | Which kind of command it returns |
 | Observation groups | Yes | Which groups it needs |
+| `needs` | No | What the robot must have: `"end_effector"`, `"fixed_base"` or `"gripper"`. The config check refuses robots without it |
 | Parameters | No | Its settings, with defaults. They fill `controller.params` in the config and are checked before the run |
 | `act` | Yes | Takes the observation, returns the command |
 | `reset` | No | Takes one true-or-false value per environment, true for those starting a new episode, so memory such as integrators can be cleared |
@@ -38,7 +39,7 @@ Save it as `my_controller.py` next to your config file and use it with `type: my
 - Number of environments, device and time between control steps
 - Robot description: joint names, limits on position, velocity and torque, and link names and sizes
 - Its own parameters, already checked
-- Inverse kinematics, as `context.inverse_kinematics()`
+- Inverse kinematics, as `context.inverse_kinematics()`, for robots with a fixed base and an end effector. Otherwise `None`
 
 ## Command modes
 
@@ -155,7 +156,7 @@ Torque controllers such as operational-space control cannot use this filter. Com
 
 `joint_pd` and `osc` follow the task's end-effector and gripper target, so both can run every built-in task. `joint_pd` uses the built-in inverse kinematics to turn each new target into joint positions. It then turns the remaining position error into a velocity command, and the joint layer tracks that velocity.
 
-`osc` wraps Newton's operational-space controller and feeds it the `model` group. It pulls the end effector toward the target like a spring and keeps the elbow near the home pose without disturbing the end effector.
+`osc` wraps Newton's operational-space controller and feeds it the `model` group. It pulls the end effector toward the target like a spring and keeps the elbow near the home pose without disturbing the end effector. That needs more than six joints. With exactly six, the end effector already decides where the elbow is.
 
 | Setting of `osc` | Meaning | Default |
 | --- | --- | --- |

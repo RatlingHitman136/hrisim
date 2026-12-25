@@ -93,7 +93,7 @@ run:
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `type` | Robot name, for example `franka_fr3` | Required |
+| `type` | A built-in name, `franka_fr3`, or [your own robot](robot.md#adding-your-own-robot) as `module:NAME` | Required |
 | `start_joints` | Joint positions at reset | The robot's own home pose |
 | `start_noise` | Random offset added to each joint at reset | 0 |
 
@@ -131,11 +131,11 @@ filters:
 | `height` | Body height, which scales all links | 1.75 |
 | `speed` | Hand speed for `reach`, walking speed for `walk_in` | Required |
 | `start_delay_s` | Wait before the motion begins | 0 |
-| `position` | Where they stand, or start walking from. Its height is the height of the floor | `[1.0, 0, -0.75]` for `reach`, `[2.5, 0, -0.75]` for `walk_in` |
+| `position` | Where they stand, or start walking from. Its height is the height of the floor | `[1.0, 0]` for `reach`, `[2.5, 0]` for `walk_in`, on the floor |
 | `target` | `reach`: the point that the middle of the right hand moves to. `walk_in`: where they stop, with only x and y used | `[0.45, 0, 0.4]` for `reach`, `[0.8, 0]` for `walk_in` |
 | `sensing_rate_hz` | How often controllers get a fresh view of the human and the zones attached to them | 25 |
 
-The floor is 0.75 m below the robot by default, because robots like this one usually stand on a table.
+The height of the floor comes from the [robot description](robot.md#what-it-contains). For the FR3 it is −0.75 m, because arms like this one usually stand on a table. Robots with wheels or legs share the floor with people, at 0.
 
 - **`reach`:** the person stands still, reaches out with the right hand, waits half a second, pulls back, waits again, and repeats this. The hand speeds up and slows down smoothly, and `speed` is the highest speed on the way. If the target is too far away, the arm stretches toward it.
 - **`walk_in`:** the person walks in a straight line at a constant speed and then stays. They face the target in both motions.

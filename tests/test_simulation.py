@@ -9,12 +9,10 @@ import warp as wp
 from conftest import WALL, make_config
 
 from hrisim import physics as P
-from hrisim import robots
 from hrisim.config import Solver
 from hrisim.loop import Simulation
 from hrisim.physics import Physics
-
-FR3 = robots.get("franka_fr3")
+from hrisim.robots import FR3
 
 
 @pytest.fixture(scope="module")

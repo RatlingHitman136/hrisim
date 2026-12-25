@@ -40,7 +40,7 @@ To protect a person, attach a zone to them. `human` covers the whole body, and a
 
 The other shapes are `{type: capsule, radius: …, length: …}`, `{type: box, size: [x, y, z]}` and `{type: half_space}`.
 
-The fixed base is left out by default because it can never move out of a zone. Leaving out further links is useful too, for example when a hand has to reach into an area that the elbow must avoid.
+A fixed base is left out by default because it can never move out of a zone. A base that moves always counts. Leaving out further links is useful too, for example when a hand has to reach into an area that the elbow must avoid.
 
 ### Shapes
 

@@ -134,6 +134,7 @@ While a run goes on, it saves its finished episodes every 10 minutes.
 | Write a controller from scratch, or use one that was written for a single robot | [Controller](interfaces/controller.md) |
 | Write a safety filter | [Writing your own filter](interfaces/controller.md#writing-your-own-filter) |
 | Place zones, or let one move along its own path | [Zones](interfaces/zones.md), [adding your own zone behavior](interfaces/zones.md#adding-your-own-zone-behavior) |
+| Use another robot | [Adding your own robot](interfaces/robot.md#adding-your-own-robot) |
 | Give the robot something else to do | [Writing your own task](interfaces/task.md#writing-your-own-task) |
 | Change anything else about a run | [Run config](interfaces/run-config.md) |
 | Steer runs from a script | [HTTP API](interfaces/http-api.md) |

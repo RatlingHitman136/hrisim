@@ -7,7 +7,7 @@ import warp as wp
 from conftest import WALL, make_config
 from scipy.optimize import nnls
 
-from hrisim.filters.solver import Solver, Speeds
+from hrisim.filters.solver import Solver, speeds
 from hrisim.loop import Simulation
 from hrisim.metrics import RESULTS, VALUES
 from hrisim.monitor import FREE, STOPPED
@@ -23,24 +23,26 @@ def value(sim, name):
 # --- solver ------------------------------------------------------------------
 def exact(rows, floor, wanted, low, high):
     """The same problem solved by a trusted method in 64-bit (Lawson and Hanson). None if it is impossible."""
-    g, h = np.concatenate([rows, np.eye(7), -np.eye(7)]), np.concatenate([floor, low, -high])
+    n = len(wanted)
+    g, h = np.concatenate([rows, np.eye(n), -np.eye(n)]), np.concatenate([floor, low, -high])
     h = h - g @ wanted
     e = np.vstack([g.T, h])
-    u, left = nnls(e, np.eye(8)[7], maxiter=10000)
-    r = e @ u - np.eye(8)[7]
-    return None if left < 1e-6 else wanted - r[:7] / r[7]
+    last = np.eye(n + 1)[n]
+    u, left = nnls(e, last, maxiter=10000)
+    r = e @ u - last
+    return None if left < 1e-6 else wanted - r[:n] / r[n]
 
 
-@pytest.mark.parametrize("limits", [1, 5, 40, 160])
-def test_solver_matches_a_trusted_one(limits, device):
+@pytest.mark.parametrize("limits, joints", [(1, 7), (5, 7), (40, 7), (160, 7), (40, 6), (40, 2)])
+def test_solver_matches_a_trusted_one(limits, joints, device):
     rng, n = np.random.default_rng(limits), 300
-    rows, wanted = rng.normal(size=(n, limits, 7)), rng.uniform(-3, 3, (n, 7))
+    rows, wanted = rng.normal(size=(n, limits, joints)), rng.uniform(-3, 3, (n, joints))
     rows /= np.linalg.norm(rows, axis=2, keepdims=True)
-    low, high = -rng.uniform(0, 3, (n, 7)), rng.uniform(0, 3, (n, 7))
+    low, high = -rng.uniform(0, 3, (n, joints)), rng.uniform(0, 3, (n, joints))
     floor = rng.uniform(-2, 0.3 if limits < 40 else 0.02, (n, limits))
     tensor = lambda v: torch.tensor(v, dtype=torch.float32, device=device)
-    given = wp.from_torch(tensor(rows), dtype=Speeds), wp.from_torch(tensor(floor))
-    speed, solved = (t.cpu().numpy() for t in Solver(n, limits, device)(*given, *(tensor(v) for v in (wanted, low, high))))
+    given = wp.from_torch(tensor(rows), dtype=speeds(joints)), wp.from_torch(tensor(floor))
+    speed, solved = (t.cpu().numpy() for t in Solver(n, limits, joints, device)(*given, *(tensor(v) for v in (wanted, low, high))))
     expected = [exact(*problem) for problem in zip(rows, floor, wanted, low, high)]
     possible = np.array([e is not None for e in expected])
     assert (solved == possible).mean() > 0.995 and possible.any(), "it knows what is impossible"

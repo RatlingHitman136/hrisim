@@ -18,16 +18,18 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `violated_share` | Share of physics steps with a violation, from 0 to 1 |
 | `violated_zones` | Names of the violated zones, separated by `;` |
 | `min_clearance_m` | Smallest clearance. Negative means violated. Empty if no zone applied |
-| `speed_in_violation_mps` | Highest end-effector speed during a violation. Empty if there was none |
+| `speed_in_violation_mps` | Highest speed of the robot during a violation. Empty if there was none |
 | `min_separation_m` | Smallest distance between the surfaces of robot and human. Zero or less means contact. Empty without a human |
-| `speed_near_human_mps` | Highest end-effector speed while the human was closer than `monitor.near_distance`. Empty if they never were |
-| `path_length_m` | Distance the end effector traveled |
+| `speed_near_human_mps` | Highest speed of the robot while the human was closer than `monitor.near_distance`. Empty if they never were |
+| `path_length_m` | Distance the robot traveled |
 | `effort_n2m2s` | Squared joint torques, summed over the joints and over time |
-| `rms_jerk_mps3` | Root mean square jerk of the end effector. Lower is smoother |
+| `rms_jerk_mps3` | Root mean square jerk of the robot. Lower is smoother |
 | `clamped_steps` | Control steps in which the command was beyond the robot's limits |
 | `filtered_steps` | Control steps in which a filter changed the command |
 | `no_safe_command_steps` | Control steps in which a filter found no safe command |
 | `protective_stops` | How often the monitor stopped the robot |
+
+Speed, path and jerk are those of the end effector, or of the base for a robot without one.
 
 Clearance, separation, speed, path and effort are measured on every physics step, jerk on every control step.
 

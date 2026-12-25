@@ -1,9 +1,10 @@
-"""Fits link capsules to a robot's collision shapes. Run: uv run python -m hrisim.robots.fit
+"""Fits link capsules to a robot's collision shapes. Run: uv run python -m hrisim.robots.fit franka_fr3, or my_robot:MINE
 
 Prints the table that goes into the robot description. A link gets a second capsule when that makes it clearly tighter.
 """
 
 import math
+import sys
 
 import newton
 import numpy as np
@@ -11,16 +12,20 @@ import trimesh
 from scipy.optimize import minimize
 from scipy.spatial import ConvexHull, cKDTree
 
-from hrisim.robots.franka_fr3 import FR3
+from hrisim.config import find_class
+from hrisim.physics import add_file
 
 WORTH_A_SECOND = 0.007  # meters that a second capsule has to save
 
 
-def surface_points(path, body_names, count=20000):
+def surface_points(robot, body_names, count=20000):
     """Points spread over the collision surface of each body, in the frame of that body."""
     builder = newton.ModelBuilder()
-    builder.add_urdf(path, floating=False)
-    names = [label.split("/")[-1] for label in builder.body_label]
+    names = add_file(builder, robot)
+    simple = {
+        newton.GeoType.BOX: lambda s: trimesh.creation.box(2 * s), newton.GeoType.SPHERE: lambda s: trimesh.creation.icosphere(radius=s[0]),
+        newton.GeoType.CYLINDER: lambda s: trimesh.creation.cylinder(s[0], 2 * s[1]), newton.GeoType.CAPSULE: lambda s: trimesh.creation.capsule(2 * s[1], s[0]),
+    }  # fmt: skip
     surfaces = {}
     for name in body_names:
         parts = []
@@ -28,8 +33,8 @@ def surface_points(path, body_names, count=20000):
             if body != names.index(name) or not builder.shape_flags[s] & newton.ShapeFlags.COLLIDE_SHAPES:
                 continue
             scale = np.array(builder.shape_scale[s])
-            if builder.shape_type[s] == newton.GeoType.BOX:
-                mesh = trimesh.creation.box(2 * scale)
+            if builder.shape_type[s] in simple:
+                mesh = simple[builder.shape_type[s]](scale)
             else:
                 source = builder.shape_source[s]
                 mesh = trimesh.Trimesh(np.asarray(source.vertices) * scale, np.asarray(source.indices).reshape(-1, 3))
@@ -97,8 +102,10 @@ def fit(points):
 
 
 if __name__ == "__main__":
-    links = [link for link in FR3.links if link.name != "payload"]
-    surfaces = surface_points(FR3.file(), [link.body for link in links])
+    sys.path.insert(0, "")  # your own robot may be in the folder where you are
+    robot = find_class("robot", sys.argv[1])
+    links = [link for link in robot.links if link.name != "payload"]
+    surfaces = surface_points(robot, [link.body for link in links])
     for link in links:
         points = surfaces[link.body]
         capsules = fit(points)

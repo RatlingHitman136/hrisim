@@ -11,7 +11,7 @@
 | Controller and filter | People testing their own controller | [controller.md](controller.md) |
 | Zone | People describing a workspace or adding zone behavior | [zones.md](zones.md) |
 | Task | People adding a new task | [task.md](task.md) |
-| Robot description | People adding a robot: joints, limits, link capsules, home pose, joint gains, motor inertia, gripper range, end-effector point | [robot.md](robot.md) |
+| Robot description | People adding a robot: fixed or free base, joints and their limits, link capsules, optional end effector and gripper | [robot.md](robot.md) |
 | Metrics format | People analyzing results | [metrics.md](metrics.md) |
 | HTTP API | The website and scripts that steer a run | [http-api.md](http-api.md) |
 
@@ -24,7 +24,7 @@ These hold in every interface, so the other documents do not repeat them.
 | Topic | Convention |
 | --- | --- |
 | Units | Meters, seconds, radians, kilograms, newtons, newton-meters |
-| Frame | Each environment has its own frame: origin at the robot base, z up. All poses and velocities are given in it |
+| Frame | Each environment has its own frame: origin where the robot's base starts, on the floor for robots that move, z up. All poses and velocities are given in it |
 | Orientation | Quaternions in x, y, z, w order, as in Newton. MuJoCo and Isaac Lab use w, x, y, z, so convert when moving data |
 | Velocity | Linear and angular velocity are always separate fields |
 | Batches | Every array is a PyTorch tensor on the simulation device, and its first dimension is the environment |

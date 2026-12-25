@@ -290,6 +290,23 @@ def test_files_and_the_3d_view_are_passed_on(site, tmp_path):
     assert web.ask(view)[1]["from"] == "replay"
 
 
+def test_a_robot_named_by_its_import_path_is_replayed_only_in_a_terminal(site, tmp_path):
+    web = site(allow=["helpers:Still"])
+    run = web.start()[1]["id"]
+    until(lambda: web.state(run) == "running")
+    web.ask(f"/api/runs/{run}/stop", "POST")
+    until(lambda: web.state(run) == "stopped")
+    (tmp_path / run / "replay.npz").write_text("")
+    config, view = tmp_path / run / "config.yaml", f"/api/runs/{run}/viewer/"
+    known = config.read_text()
+    config.write_text(known.replace("franka_fr3", "my_cart:CART"))
+    assert "In a terminal: hrisim replay" in web.ask(view)[1]
+    assert read_json(tmp_path / run / "arguments.json")[0] == "run", "nothing was started"
+    config.write_text(known)
+    until(lambda: web.ask(view)[0] == 200)
+    assert read_json(tmp_path / run / "arguments.json")[-2:] == ["--allow", "helpers:Still"], "a replay has to know your own robots too"
+
+
 def test_mlflow_can_be_looked_at_but_not_changed(site, tmp_path):
     other = site()
     run = other.start()[1]["id"]

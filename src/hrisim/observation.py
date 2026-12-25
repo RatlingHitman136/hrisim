@@ -23,17 +23,14 @@ class Observation:
 
 
 def robot_group(physics, robot):
-    """Views of simulator memory, so they are always current."""
-    ee = physics.body_names.index(robot.end_effector)
-    return RobotGroup(
-        physics,
-        joint_position=physics.q[:, : physics.arm],
-        joint_velocity=physics.qd[:, : physics.arm],
-        ee_position=physics.body_q[:, ee, :3],
-        ee_orientation=physics.body_q[:, ee, 3:],
-        ee_linear_velocity=physics.body_qd[:, ee, :3],
-        ee_angular_velocity=physics.body_qd[:, ee, 3:],
-    )
+    """Views of simulator memory, so they are always current. A robot without an end effector has no `ee_` fields."""
+    pose, speed = physics.body_q, physics.body_qd
+    fields = dict(joint_position=physics.joint_position, joint_velocity=physics.joint_velocity, base_position=pose[:, 0, :3],
+                  base_orientation=pose[:, 0, 3:], base_angular_velocity=speed[:, 0, 3:])  # fmt: skip
+    if robot.end_effector:
+        ee = physics.body_names.index(robot.end_effector)
+        fields |= dict(ee_position=pose[:, ee, :3], ee_orientation=pose[:, ee, 3:], ee_linear_velocity=speed[:, ee, :3], ee_angular_velocity=speed[:, ee, 3:])
+    return RobotGroup(physics, **fields)
 
 
 class RobotGroup(SimpleNamespace):
@@ -41,13 +38,26 @@ class RobotGroup(SimpleNamespace):
         super().__init__(**fields)
         self._physics = physics
 
+    def __getattr__(self, name):
+        raise AttributeError(f"the robot '{self.__dict__['_physics'].robot.name}' has no '{name}'")
+
+    @property
+    def base_linear_velocity(self):
+        """Newton gives the velocity of a body's center of mass. This is the one of its origin, like the position."""
+        p, turning = self._physics, self.base_angular_velocity
+        q, center = self.base_orientation, p.base_center.expand(p.n, 3)
+        lever = center + 2 * torch.linalg.cross(q[:, :3], torch.linalg.cross(q[:, :3], center) + q[:, 3:] * center)
+        return p.body_qd[:, 0, :3] - torch.linalg.cross(turning, lever)
+
     @property
     def joint_torque(self):
-        arm = slice(self._physics.arm)  # only the arm: a human adds columns to one of the two
-        return self._physics.drive_torque[:, arm] + self._physics.applied[:, arm]
+        joints = self._physics.speeds
+        return self._physics.drive_torque[:, joints] + self._physics.applied[:, joints]
 
     @property
     def gripper_opening(self):
+        if not self._physics.robot.finger_joints:
+            return self.__getattr__("gripper_opening")
         return self._physics.q[:, self._physics.fingers].mean(1) / self._physics.open
 
 
@@ -86,7 +96,7 @@ class Dynamics:
     """Calculates the `model` group. Each part is recorded once and only runs when something asks for it."""
 
     def __init__(self, physics, robot):
-        self.physics, self.n, self.arm = physics, physics.n, physics.arm
+        self.physics, self.n, self.joints = physics, physics.n, physics.speeds
         model, names, device = physics.model, physics.body_names, physics.q.device
         self.bodies = torch.tensor([names.index(link.body) for link in robot.links], device=device)
         self.ee = names.index(robot.end_effector)
@@ -100,16 +110,16 @@ class Dynamics:
         self.run_jacobian = record(lambda: newton.eval_jacobian(model, physics.state, jacobian, mask=physics.robots))
         self.run_mass = record(lambda: newton.eval_mass_matrix(model, physics.state, mass, mask=physics.robots))
         self.run_coriolis = record(lambda: newton.eval_inverse_dynamics_passive(model, physics.state, coriolis_force=coriolis, mask=physics.robots))
-        self.jacobian = wp.to_torch(jacobian)[:: physics.articulations].view(self.n, -1, 6, size)[..., : self.arm]
-        self.mass = wp.to_torch(mass)[:: physics.articulations, : self.arm, : self.arm]
-        self.coriolis = wp.to_torch(coriolis).view(self.n, -1)[:, : self.arm]
+        self.jacobian = wp.to_torch(jacobian)[:: physics.articulations].view(self.n, -1, 6, size)[..., self.joints]
+        self.mass = wp.to_torch(mass)[:: physics.articulations, self.joints, self.joints]
+        self.coriolis = wp.to_torch(coriolis).view(self.n, -1)[:, self.joints]
 
     def at_origins(self, bodies):
         """Newton gives the motion of each body's center of mass. This moves it to the body's origin."""
         pose, jacobian = self.physics.body_q[:, bodies], self.jacobian[:, bodies]
         u, w, center = pose[..., 3:6], pose[..., 6:], self.center[bodies].expand(self.n, -1, -1)
         center = center + 2 * torch.linalg.cross(u, torch.linalg.cross(u, center) + w * center)
-        linear = jacobian[:, :, :3] + torch.linalg.cross(center[..., None].expand(-1, -1, -1, self.arm), jacobian[:, :, 3:], dim=2)
+        linear = jacobian[:, :, :3] + torch.linalg.cross(center[..., None].expand(-1, -1, -1, self.physics.joints), jacobian[:, :, 3:], dim=2)
         return torch.cat([linear, jacobian[:, :, 3:]], dim=2)
 
 
@@ -147,7 +157,7 @@ class ModelGroup:
 
     @cached_property
     def gravity_torque(self):
-        return self._dynamics.physics.gravity[:, : self._dynamics.arm]
+        return self._dynamics.physics.gravity[:, self._dynamics.joints]
 
     @cached_property
     def coriolis_torque(self):

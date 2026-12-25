@@ -21,7 +21,7 @@ uv run hrisim serve --allow my_controller:Brake   # runs may use your own contro
 - **Live connections and requests that change something** must come from the server's own page. A page from another website in the same browser is refused.
 - **Without a token, the address in each request must be `localhost`** or its number. This stops other websites from reaching the server through a trick with their own domain names.
 - **Nothing is encrypted.** In a network that you do not trust, keep the server local and reach it through SSH: `ssh -L 8000:localhost:8000 <computer>`.
-- **Runs started through the API can never use import paths** such as `my_controller:Brake`, because those run code. Your own controller, task, filter or zone behavior works once the server was started with `--allow my_controller:Brake`, under the name `Brake`. The module is looked for in the folder where you start the server.
+- **Runs started through the API can never use import paths** such as `my_controller:Brake`, because those run code. Your own controller, task, filter, zone behavior or robot works once the server was started with `--allow my_controller:Brake`, under the name `Brake`. The module is looked for in the folder where you start the server.
 - **They cannot choose `output.folder`** either. The server keeps all runs in `runs`.
 - **Each run program listens on this computer without a token,** for the server and for `hrisim` itself. Anyone logged in to this computer can therefore stop its runs or change their zones, but not start code. A browser cannot reach it directly.
 
@@ -40,7 +40,7 @@ A run is identified by the name of its folder, such as `reach-zones-20261215-103
 
 - **Runs started with `hrisim run`** appear in the list too, can be watched, changed and stopped from the page, and count as using the GPU.
 - **Stopping a queued run** takes it out of the queue without running it. Nothing of it is kept, unless it had already run before. Then it is as before it was queued.
-- **A stopped or failed run can go on** from its last [checkpoint](../architecture.md#starting-stopping-and-resuming). It waits in the queue like a new one. If its config names an import path, it can only go on in a terminal, with `hrisim resume`.
+- **A stopped or failed run can go on** from its last [checkpoint](../architecture.md#starting-stopping-and-resuming). It waits in the queue like a new one. If its config names an import path, it can only go on in a terminal, with `hrisim resume`. The same goes for replaying a run whose robot was named by its import path.
 - **Stopping a run that is still starting** ends it at once. It has no results yet.
 - **When the server stops, runs go on.** When it starts again, it finds every run through its folder, and the queue continues.
 - **A run whose program is gone** without saying how it ended is marked `failed`.

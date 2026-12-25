@@ -9,6 +9,7 @@ A task defines what the robot should achieve: the objects in the scene, the goal
 | Part | Required | Purpose |
 | --- | --- | --- |
 | Parameters | No | Its settings, with defaults. They fill `task.params` in the config and are checked before the run |
+| `needs` | No | What the robot must have: `"end_effector"`, `"fixed_base"` or `"gripper"`. The config check refuses robots without it |
 | `objects` | No | Lists the objects the scene needs: name, size, mass and friction. So far every object is a box that can move |
 | `reset` | Yes | Chooses a new goal and places objects in the environments that start a new episode |
 | `goal` | Yes | Returns the final goal for the `task` group of the observation |
@@ -34,7 +35,7 @@ flowchart LR
 ```
 
 1. `objects` is called once, before the scene is built. It can only use the task's parameters.
-2. The task then receives its context: number of environments, device, control period, robot description and forward kinematics. With objects also their current poses and velocities (`objects`), `place(position, orientation)` to put them somewhere at the next reset, and `held`, whether the gripper holds the first object.
+2. The task then receives its context: number of environments, device, control period, robot description and, for robots with a fixed base and an end effector, forward kinematics. With objects also their current poses and velocities (`objects`), `place(position, orientation)` to put them somewhere at the next reset, and `held`, whether the gripper holds the first object.
 3. `reset` is called once per control step. Its values are true for all environments at the start, then only for those whose episode has just ended.
 4. `goal`, `target` and `status` are called once per control step.
 

@@ -47,3 +47,9 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-20 | A run whose config changed cannot be resumed | Its two parts would answer different questions |
 | 2026-12-20 | A single-robot controller is wrapped by a class of your own, not named in `params` | An import path in `params` would get past the rule that the website never runs import paths |
 | 2026-12-20 | The package is built with Hatchling instead of uv's own builder | It can include the `examples` folder, which the other cannot |
+| 2026-12-25 | After arms come wheels, then drones, then legs | Legs follow the same commands as wheels. All three run faster than real time in a [first trial](plan/other-robots.md#step-1-the-trial) |
+| 2026-12-25 | One robot per environment, no swarms for now | Several per environment would change nearly every array. New code keeps the row of a robot and its environment apart, so that it stays possible |
+| 2026-12-25 | Walking uses trained policies from others, no training here | Training stays out of scope |
+| 2026-12-25 | Tasks and controllers say what a robot must have, in `needs` | A wrong combination is refused before the run, with a reason, instead of failing somewhere inside |
+| 2026-12-25 | Gravity is compensated only for robots with a fixed base | A free robot would float |
+| 2026-12-25 | The commanded joints must follow one another in the robot's file | Controllers then read and write simulator memory directly, without a copy at every step |

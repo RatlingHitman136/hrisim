@@ -2,7 +2,7 @@
 
 import math
 
-from hrisim.robots import Link, Robot
+from hrisim.robots.base import Link, Robot
 
 
 def _file():
@@ -78,8 +78,9 @@ FR3 = Robot(
     finger_inertia=0.15,
     finger_gains=(1000.0, 30.0),
     end_effector="fr3_hand_tcp",
+    floor=-0.75,  # it stands on a table
     links=(
-        _link("base", "fr3_link0"),
+        Link("base", "fr3_link0", CAPSULES["base"], still=True),
         *(_link(f"link_{i}", f"fr3_link{i}") for i in range(1, 8)),
         _link("hand", "fr3_hand"),
         _link("left_finger", "fr3_leftfinger"),

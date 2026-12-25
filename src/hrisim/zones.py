@@ -327,7 +327,7 @@ class Zones:
         self.links = link_shapes(groups, bodies, device, payload[1] if payload else None)
         pad = lambda values, empty: values + [empty] * (slots - len(values))
         ints = lambda values: wp.array(np.array(values, dtype=np.int32), dtype=int, device=device)
-        moving = [link.name for link in robot.links if link.name != "base"]
+        moving = [link.name for link in robot.links if not link.still]
         windows = pad([zone.active if zone.active is not None else [(0, 1e9)] for zone, _ in items], [])
         widest = max(1, *(len(w) for w in windows))
 

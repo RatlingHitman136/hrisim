@@ -32,18 +32,20 @@ The observation is everything a controller or filter may know at one control ste
 | --- | --- | --- |
 | `joint_position`, `joint_velocity` | N × J | Measured joint state |
 | `joint_torque` | N × J | Torque applied during the last physics step |
+| `base_position`, `base_orientation` | N × 3, N × 4 | Pose of the base, the first body of the robot |
+| `base_linear_velocity`, `base_angular_velocity` | N × 3 | Its velocity |
 | `ee_position` | N × 3 | End-effector position |
 | `ee_orientation` | N × 4 | End-effector orientation |
 | `ee_linear_velocity`, `ee_angular_velocity` | N × 3 | End-effector velocity |
 | `gripper_opening` | N | 0 is closed, 1 is fully open |
 
-The end effector is the point between the fingertips.
+For the FR3, the end effector is the point between the fingertips. A robot without an end effector has no `ee_` fields, and one without a gripper has no `gripper_opening`. Reading them is an error that says so.
 
 ### `task`
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
-| `goal_position` | N × 3 | Final goal: where the end effector, or the object in an object task, should end up |
+| `goal_position` | N × 3 | Final goal: where the end effector, the object or the base should end up, depending on the task |
 | `goal_orientation` | N × 4 | Final orientation |
 | `goal_uses_orientation` | Single value | Whether the orientation matters for success |
 | `target_position`, `target_orientation` | N × 3, N × 4 | Where the end effector should go next on the way to the goal |
@@ -55,6 +57,8 @@ The end effector is the point between the fingertips.
 The goal is what success is judged on. The target is guidance: simple controllers follow it step by step, and more capable ones may ignore it. [task.md](task.md#guidance-for-simple-controllers) explains why both exist. A task can also add named fields of its own, such as `target_step` in `pick_and_place`.
 
 ### `model`
+
+Only robots with a fixed base have this group.
 
 | Field | Shape | Meaning |
 | --- | --- | --- |

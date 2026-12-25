@@ -18,6 +18,7 @@ class Task:
 
     Params = Params
     uses_orientation = False
+    needs = ()  # what the robot must have: "end_effector", "fixed_base" or "gripper"
 
     @classmethod
     def objects(cls, params):
@@ -25,7 +26,7 @@ class Task:
         return []
 
     def __init__(self, context, params):
-        """context: num_envs, device, period (seconds between control steps), robot, forward_kinematics.
+        """context: num_envs, device, period (seconds between control steps), robot, and for arms forward_kinematics.
 
         With objects also: `objects` (their position, orientation, linear_velocity and angular_velocity, N x K x 3 or 4,
         always current), `place(position, orientation)` to put them somewhere at reset, and `held` (N), whether the

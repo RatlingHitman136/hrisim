@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, ValidationError, ValidationInfo, model_validator
 
-from hrisim import robots
+from hrisim.robots import Robot
 
 SHAPES = ("sphere", "capsule", "box", "half_space")
 LATER = "is described in the docs but not available yet"
@@ -18,8 +18,11 @@ HUMAN_LINKS = (
 )  # fmt: skip
 CLASSES = {
     "task": ("hrisim.tasks", "Task"), "controller": ("hrisim.controllers", "Controller"),
-    "filter": ("hrisim.filters", "Filter"), "behavior": ("hrisim.zone_behaviors", "ZoneBehavior"),
+    "filter": ("hrisim.filters", "Filter"), "behavior": ("hrisim.zone_behaviors", "ZoneBehavior"), "robot": ("hrisim.robots", "Robot"),
 }  # fmt: skip
+
+
+PARTS = {"fixed_base": "a fixed base", "end_effector": "an end effector", "gripper": "a gripper"}
 
 
 class ConfigError(Exception):
@@ -173,11 +176,11 @@ class Human(Params):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, validate_default=True)
 
     @model_validator(mode="after")
-    def fill_in(self):
-        """What the motion chooses when the file does not say. The floor is lower than the robot, which stands on a table."""
-        fixed = lambda values: [Range(min=v, max=v) for v in values]
-        self.position = self.position or fixed((1.0, 0.0, -0.75) if self.motion == "reach" else (2.5, 0.0, -0.75))
-        self.target = self.target or fixed((0.45, 0.0, 0.4) if self.motion == "reach" else (0.8, 0.0, -0.75))
+    def fill_in(self, info: ValidationInfo):
+        """What the motion chooses when the file does not say. The height of the floor depends on the robot."""
+        fixed, floor = lambda values: [Range(min=v, max=v) for v in values], (info.context or {}).get("floor", 0.0)
+        self.position = self.position or fixed((1.0, 0.0, floor) if self.motion == "reach" else (2.5, 0.0, floor))
+        self.target = self.target or fixed((0.45, 0.0, 0.4) if self.motion == "reach" else (0.8, 0.0, floor))
         return self
 
 
@@ -223,6 +226,7 @@ class Config:
     monitor: Monitor
     physics: PhysicsSection
     output: Output
+    robot_description: Robot
     task_class: type
     task_params: Params
     controller_class: type
@@ -264,10 +268,10 @@ def _place(*parts):
     return text
 
 
-def _validate(model, data, *where):
+def _validate(model, data, *where, context=None):
     """The checked model or None, and the problems found."""
     try:
-        return model.model_validate(data), []
+        return model.model_validate(data, context=context), []
     except ValidationError as error:
         problems = []
         for e in error.errors():
@@ -285,7 +289,7 @@ def _validate(model, data, *where):
 
 
 def find_class(kind, name, imports=True):
-    """A built-in task, controller, filter or zone behavior, or your own as 'module:Class'.
+    """A built-in task, controller, filter, zone behavior or robot, or your own as 'module:Class'. A robot is not a class but a `Robot`.
 
     imports: whether the latter is allowed. It runs the code in that module, so the website server forbids it.
     """
@@ -298,7 +302,8 @@ def find_class(kind, name, imports=True):
             found = getattr(importlib.import_module(module), attribute)
         except (ImportError, AttributeError) as error:
             raise ValueError(f"cannot load '{name}': {error}") from error
-        if not (isinstance(found, type) and issubclass(found, getattr(package, base_name))):
+        base = getattr(package, base_name)
+        if not (isinstance(found, base) if kind == "robot" else isinstance(found, type) and issubclass(found, base)):
             raise ValueError(f"'{name}' is not a {package_name}.{base_name}")
         return found
     if name not in package.BUILT_IN:
@@ -322,7 +327,7 @@ def allow(name):
         if known.setdefault(short, found) is not found:
             raise ValueError(f"there is already a {kind} named '{short}'")
         return
-    raise ValueError(problems[0] if problems[0].startswith("cannot load") else f"'{name}' is not a task, controller, filter or zone behavior")
+    raise ValueError(problems[0] if problems[0].startswith("cannot load") else f"'{name}' is not a task, controller, filter, zone behavior or robot")
 
 
 def _prepare(kind, part, imports, *where):
@@ -354,9 +359,14 @@ def check(raw, imports=True):
         parts[name], found = _validate(model, raw.get(name) or {}, name)
         problems += found
 
-    human, filters = None, []
+    human, filters, robot = None, [], None
+    if section := parts["robot"]:
+        try:
+            robot = find_class("robot", section.type, imports)
+        except ValueError as error:
+            problems.append(f"robot.type: {error}")
     if raw.get("human") is not None:
-        human, found = _validate(Human, raw["human"], "human")
+        human, found = _validate(Human, raw["human"], "human", context={"floor": robot.floor if robot else 0.0})
         problems += found
     if not isinstance(raw.get("filters") or [], list):
         problems.append("filters: must be a list")
@@ -371,16 +381,11 @@ def check(raw, imports=True):
                     filters.append((part, *ready))
 
     # Checks across sections run wherever the sections they need are valid, so one report lists everything.
-    robot = None
-    if section := parts["robot"]:
-        robot = robots.get(section.type)
-        if robot is None:
-            problems.append(f"robot.type: unknown robot '{section.type}'")
-        elif section.start_joints is not None:
-            if len(section.start_joints) != len(robot.joints):
-                problems.append(f"robot.start_joints: needs {len(robot.joints)} values, has {len(section.start_joints)}")
-            elif not all(lo <= q <= hi for lo, q, hi in zip(robot.lower, section.start_joints, robot.upper)):
-                problems.append("robot.start_joints: beyond the joint limits")
+    if robot and section.start_joints is not None:
+        if len(section.start_joints) != len(robot.joints):
+            problems.append(f"robot.start_joints: needs {len(robot.joints)} values, has {len(section.start_joints)}")
+        elif not all(lo <= q <= hi for lo, q, hi in zip(robot.lower, section.start_joints, robot.upper)):
+            problems.append("robot.start_joints: beyond the joint limits")
     physics, controller, run, zones, output = (parts[n] for n in ("physics", "controller", "run", "zones", "output"))
     if run and output and output.record_env is not None and output.record_env >= run.num_envs:
         problems.append(f"output.record_env: there are only {run.num_envs} environments, numbered from 0")
@@ -441,9 +446,14 @@ def check(raw, imports=True):
                 problems.append(f"{where}.type: needs the '{group}' observations, but this run has no {group}")
             elif group not in ("meta", "robot", "task", "zones", "human", "model"):
                 problems.append(f"{where}.type: unknown observation group '{group}'")
+    for where, found in [*([("task", classes["task"])] if "task" in classes else []), *readers] if robot else []:
+        needs = [*getattr(found, "needs", ()), *(["fixed_base"] if "model" in getattr(found, "groups", ()) else [])]
+        for part in dict.fromkeys(needs):
+            if part not in robot.parts:
+                problems.append(f"{where}.type: needs a robot with {PARTS.get(part, part)}, which '{section.type}' does not have")
     if problems:
         return None, problems
-    return Config(**parts, task_class=classes["task"], task_params=settings["task"],
+    return Config(**parts, robot_description=robot, task_class=classes["task"], task_params=settings["task"],
                   controller_class=classes["controller"], controller_params=settings["controller"], human=human, filters=filters,
                   behaviors=behaviors), []  # fmt: skip
 

@@ -10,7 +10,7 @@ from test_zones import rotate
 from hrisim.config import HUMAN_LINKS
 from hrisim.human import HAND, LOWER_ARM, UPPER_ARM, Human
 from hrisim.loop import Simulation
-from hrisim.robots import get
+from hrisim.robots import FR3
 
 REACHING = {"type": "scripted", "motion": "reach", "speed": 0.6, "target": [0.5, 0.1, 0.4]}
 PERSON = {"name": "person", "attach_to": "human"}
@@ -73,7 +73,7 @@ def test_velocities_describe_the_motion(device):
 
 def test_separation_matches_a_slow_exact_version(device):
     sim = Simulation(make_config(human={**REACHING, "height": {"min": 1.5, "max": 1.9}}, controller={"type": "helpers:Turns"}), device)
-    fr3, t = get("franka_fr3"), np.linspace(0, 1, 60)[:, None]
+    fr3, t = FR3, np.linspace(0, 1, 60)[:, None]
     for _ in range(3):
         for _ in range(40):
             sim.step()

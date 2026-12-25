@@ -27,6 +27,8 @@ def multiply(a, b):
 class PickAndPlace(Task):
     """Move a cube from one random place on the table to another."""
 
+    needs = ("end_effector", "fixed_base", "gripper")
+
     class Params(Params):
         size: float = Field(0.05, gt=0.01, lt=0.07)  # side of the cube in meters. It has to fit between the fingers
         mass: float = Field(0.1, gt=0)  # kg

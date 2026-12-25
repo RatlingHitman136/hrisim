@@ -1,8 +1,8 @@
 # hrisim
 
-A GPU-parallel simulator for testing how robot arms behave around zones they must not enter, including zones that move with a human.
+A GPU-parallel simulator for testing how robots behave around zones they must not enter, including zones that move with a human.
 
-> **Status: version 0.1, early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. Anything may still change. `hrisim` is a working name.
+> **Status: version 0.1, early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. You can add [your own robot](docs/interfaces/robot.md#adding-your-own-robot), with a fixed base or free to move. Built-in wheels, drones and legs [come next](docs/plan/other-robots.md). Anything may still change. `hrisim` is a working name.
 
 ## Try it
 

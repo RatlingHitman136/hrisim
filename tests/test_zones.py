@@ -5,10 +5,9 @@ import warp as wp
 from conftest import WALL, make_config
 
 from hrisim import zones as Z
-from hrisim.robots import Link, get
+from hrisim.robots import FR3, Link
 from hrisim.zones import Zones
 
-FR3 = get("franka_fr3")
 SHAPES = {
     "sphere": {"type": "sphere", "radius": 0.6},
     "capsule": {"type": "capsule", "radius": 0.5, "length": 0.6},
@@ -139,7 +138,7 @@ def test_capsules_cover_the_real_links():
     from hrisim.robots.fit import outside, sticks_out, surface_points
 
     links = [link for link in FR3.links if link.name != "payload"]
-    surfaces = surface_points(FR3.file(), [link.body for link in links])
+    surfaces = surface_points(FR3, [link.body for link in links])
     for link in links:
         points = surfaces[link.body]
         assert np.min([outside(points, c) for c in link.capsules], axis=0).max() <= 0, f"{link.name} is not covered"

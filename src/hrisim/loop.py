@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import torch
 import warp as wp
 
-from hrisim import randomness, results, robots
+from hrisim import randomness, results
 from hrisim.grasp import Grasp, box_capsule
 from hrisim.human import FAR, Human
 from hrisim.kinematics import ForwardKinematics, InverseKinematics, recorded
@@ -30,21 +30,22 @@ class Simulation:
             # One stream for both libraries. Otherwise a replay could start before PyTorch has written the command.
             torch.cuda.set_stream(wp.stream_to_torch(wp.get_stream(device)))
         self.config, self.device, n = config, torch.device(device), config.run.num_envs
-        self.robot = robots.get(config.robot.type)
+        self.robot = config.robot_description
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
         self.human = Human(config.human, n, self.dt, device) if config.human else None
         objects, torque = config.task_class.objects(config.task_params), config.controller_class.mode == "joint_torque"
         self.physics = Physics(self.robot, n, self.dt, config.physics.solver, device, self.human, objects, torque)
         bodies, payload = [self.physics.body_names.index(link.body) for link in self.robot.links], None
-        self.grasp = Grasp(self.physics, self.robot, n, device) if objects else None
-        if objects:  # the payload link is the object itself, and counts only while it is held
+        self.grasp = Grasp(self.physics, self.robot, n, device) if objects and self.robot.finger_joints else None
+        if self.grasp:  # the payload link is the object itself, and counts only while it is held
             bodies[-1], payload = self.physics.object_bodies[0], ((box_capsule(objects[0].size),), self.grasp.held_wp)
         self.zones = Zones(config.zones, config.behaviors, self.human, self.robot, bodies, n, device, payload)
         self.monitor = Monitor(config.monitor, self.robot, self.physics, self.dt, n, device, torque)
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None
 
         context = dict(num_envs=n, device=self.device, period=self.period, robot=self.robot)
-        forward = ForwardKinematics(self.physics, self.robot.end_effector)
+        arm = {"fixed_base", "end_effector"} <= self.robot.parts
+        forward = ForwardKinematics(self.physics, self.robot.end_effector) if arm else None
         p, first = self.physics, (self.physics.object_bodies or [0])[0]
         items = slice(first, first + len(objects))
         task_context = dict(
@@ -58,7 +59,7 @@ class Simulation:
         target = config.run.target_precision
         most = target.max_rounds if target else config.run.episodes_per_env
         self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra)
-        inverse = lambda: InverseKinematics(self.robot, n, device)
+        inverse = (lambda: InverseKinematics(self.robot, n, device)) if arm else None
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
 
@@ -126,7 +127,7 @@ class Simulation:
         if self.human:
             self.human.reset(starting, self.draws.stream(randomness.HUMAN))
         self.task.reset(starting, self.draws.stream(randomness.TASK))  # places the objects, so it comes before the physics
-        self.physics.reset(starting, joints, self.physics.object_start if self.grasp else None)
+        self.physics.reset(starting, joints, self.physics.object_start if len(self.physics.object_bodies) else None)
         if self.grasp:
             self.grasp.held.masked_fill_(starting, False)
         self.metrics.start(starting)
@@ -155,7 +156,7 @@ class Simulation:
         goal_position, goal_orientation = self.task.goal()
         target_position, target_orientation, target_gripper = self.task.target()
         if target_gripper is None:
-            target_gripper = self.physics.finger_target.mean(1) / self.physics.open
+            target_gripper = self.physics.gripper
         groups = {
             "meta": SimpleNamespace(time=metrics.totals["tick"] * self.dt, step=metrics.steps, just_reset=starting, source="ground truth"),
             "robot": self.robot_view,
@@ -184,7 +185,7 @@ class Simulation:
         allowed = lambda part: {name: group for name, group in groups.items() if name in ("meta", "robot", "task", *part.groups)}
         command = self.controller.act(Observation(type(self.controller).__name__, **allowed(self.controller)))
         command, gripper = command if isinstance(command, tuple) else (command, None)
-        unchanged = self.physics.finger_target.mean(1) / self.physics.open
+        unchanged = self.physics.gripper
         gripper = unchanged if gripper is None else gripper.float().expand(len(unchanged))
         command, broken, clamped = self.make_safe(command)
         broken |= ~torch.isfinite(gripper)

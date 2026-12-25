@@ -34,8 +34,8 @@ class Totals:
 @wp.kernel
 def _count(
     held: wp.array(dtype=bool), clearance: wp.array3d(dtype=float), body_q: wp.array2d(dtype=wp.transform),
-    body_qd: wp.array2d(dtype=wp.spatial_vector), ee: int, drive: wp.array2d(dtype=float), gravity: wp.array2d(dtype=float),
-    arm: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
+    body_qd: wp.array2d(dtype=wp.spatial_vector), main: int, drive: wp.array2d(dtype=float), gravity: wp.array2d(dtype=float),
+    first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
 ):  # fmt: skip
     env = wp.tid()
     if held[env]:
@@ -48,7 +48,7 @@ def _count(
                 totals.zone[env, slot] = 1
     totals.now[env] = low
     totals.low[env] = wp.min(totals.low[env], low)
-    speed = wp.length(wp.spatial_top(body_qd[env, ee]))
+    speed = wp.length(wp.spatial_top(body_qd[env, main]))
     if low < 0.0:
         totals.violated[env] += 1
         totals.speed[env] = wp.max(totals.speed[env], speed)
@@ -57,10 +57,10 @@ def _count(
     totals.window_near[env] = wp.min(totals.window_near[env], separation[env])
     if separation[env] < near_distance:
         totals.near_speed[env] = wp.max(totals.near_speed[env], speed)
-    here = wp.transform_get_translation(body_q[env, ee])
+    here = wp.transform_get_translation(body_q[env, main])
     totals.path[env] += wp.length(here - totals.last[env])
     totals.last[env] = here
-    for j in range(arm):
+    for j in range(first, first + joints):
         torque = drive[env, j] + gravity[env, j]
         totals.effort[env] += torque * torque * dt
     totals.tick[env] += 1
@@ -71,7 +71,8 @@ class Metrics:
         """episodes: how many count per environment, at first. most: how many could. extra: names of the task's own metrics."""
         self.names = VALUES + tuple(extra)
         self.n, self.dt, self.period, self.physics, self.device, self.near_distance = num_envs, dt, period, physics, device, near_distance
-        self.ee = physics.body_names.index(robot.end_effector)
+        # The body whose motion counts: the end effector, or the base of a robot without one.
+        self.main = physics.body_names.index(robot.end_effector) if robot.end_effector else 0
         self.separation = human.separation_wp if human else wp.full(num_envs, NOT_VALID, dtype=float, device=device)
         self.wp, kinds = Totals(), {name: float for name in ("now", "low", "speed", "near", "near_speed", "path", "effort", "window", "window_near")}
         kinds |= {"tick": int, "violated": int, "last": wp.vec3}
@@ -97,20 +98,20 @@ class Metrics:
         for name, total in self.totals.items():
             mask = starting if total.dim() == 1 else starting[:, None]
             total.masked_fill_(mask, NOT_VALID if name in ("now", "low", "near", "window", "window_near") else 0)
-        self.totals["last"][:] = torch.where(starting[:, None], self.physics.body_q[:, self.ee, :3], self.totals["last"])
+        self.totals["last"][:] = torch.where(starting[:, None], self.physics.body_q[:, self.main, :3], self.totals["last"])
         for value in (self.steps, self.clamped, self.filtered, self.no_safe, self.velocity, self.acceleration, self.jerk):
             value.masked_fill_(starting if value.dim() == 1 else starting[:, None], 0)
 
     def count(self, clearance):
         """After every physics step, inside the recorded loop."""
         p = self.physics
-        wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.ee, p.solver.mjw_data.qfrc_actuator,
-                  p.applied_wp, p.arm, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
+        wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.main, p.solver.mjw_data.qfrc_actuator,
+                  p.applied_wp, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
 
     def count_step(self, clamped, filtered, no_safe):
         """After every control step."""
         going = ~self.held
-        velocity = self.physics.body_qd[:, self.ee, :3]
+        velocity = self.physics.body_qd[:, self.main, :3]
         acceleration = (velocity - self.velocity) / self.period
         jerk = ((acceleration - self.acceleration) / self.period).square().sum(1)
         self.jerk += torch.where(going & (self.steps >= 1), jerk, 0)

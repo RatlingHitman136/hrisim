@@ -21,6 +21,7 @@ from typing import Annotated
 from urllib.parse import quote, urlencode, urlsplit
 
 import uvicorn
+import yaml
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -94,8 +95,9 @@ class Replays:
 
     # shortcut: one replay for all browsers, opening another ends it; keep several if people use one server together
 
-    def __init__(self, command):
-        self.command, self.folder, self.program, self.port = command, None, None, None
+    def __init__(self, command, allow=()):
+        self.command, self.own = command, [part for name in allow for part in ("--allow", name)]
+        self.folder, self.program, self.port = None, None, None
         self.lock = threading.Lock()
 
     def open(self, folder):
@@ -107,9 +109,11 @@ class Replays:
             self._end()
             if failed:
                 raise NotPossible(f"The replay ended with an error. To see it: hrisim replay {folder}")
+            if ":" in str(((yaml.safe_load((folder / "config.yaml").read_text()) or {}).get("robot") or {}).get("type")):
+                raise NotPossible(f"This robot was named by its import path, which never runs from here. In a terminal: hrisim replay {folder}")
             self.folder, self.port = folder, free_port()
             self.program = subprocess.Popen(
-                [*self.command, "replay", folder, "--port", str(self.port)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                [*self.command, "replay", folder, "--port", str(self.port), *self.own], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True, env=os.environ | {"CUDA_VISIBLE_DEVICES": ""},  # it draws on the CPU, so the GPU stays free for runs
             )  # fmt: skip
             return self.port
@@ -188,7 +192,7 @@ def preparing(text, again=True):
 
 
 def create_app(runs, token=None, mlflow_port=None):
-    replays = Replays(runs.command)
+    replays = Replays(runs.command, runs.allow)
 
     @contextlib.asynccontextmanager
     async def lifespan(app):

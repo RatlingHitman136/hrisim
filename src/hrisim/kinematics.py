@@ -5,7 +5,7 @@ import torch
 import warp as wp
 from newton import ik
 
-from hrisim.physics import add_robot
+from hrisim.physics import add_robot, places
 
 ROUNDS = 2  # improvements per control step; a new target takes about 10 steps to settle
 
@@ -29,7 +29,7 @@ class ForwardKinematics:
 
     def __call__(self, joint_position):
         """Positions (N x 3) and orientations (N x 4) of the end effector."""
-        self.q[:, : self.physics.arm] = joint_position
+        self.q[:, self.physics.at] = joint_position
         newton.eval_fk(self.physics.model, self.state.joint_q, self.state.joint_qd, self.state, mask=self.physics.robots)
         pose = wp.to_torch(self.state.body_q).view(len(self.q), -1, 7)[:, self.body]
         return pose[:, :3].clone(), pose[:, 3:].clone()
@@ -42,10 +42,10 @@ class InverseKinematics:
         builder = newton.ModelBuilder()
         body = add_robot(builder, robot).index(robot.end_effector)
         model = builder.finalize(device=device)
-        self.arm = len(robot.joints)
+        self.at = places(builder, robot.joints)[0]
         self.q_wp = wp.zeros((num_envs, model.joint_coord_count), dtype=float, device=device)
         self.q = wp.to_torch(self.q_wp)
-        self.q[:, : self.arm] = torch.tensor(robot.home, device=self.q.device)
+        self.q[:, self.at] = torch.tensor(robot.home, device=self.q.device)
         position, orientation = wp.zeros(num_envs, dtype=wp.vec3, device=device), wp.zeros(num_envs, dtype=wp.vec4, device=device)
         self.position, self.orientation = wp.to_torch(position), wp.to_torch(orientation)
         self.orientation[:, 3] = 1.0
@@ -61,9 +61,9 @@ class InverseKinematics:
 
     def restart(self, starting, joint_position):
         """Begin again from these joint positions where `starting` is true."""
-        self.q[:, : self.arm] = torch.where(starting[:, None], joint_position, self.q[:, : self.arm])
+        self.q[:, self.at] = torch.where(starting[:, None], joint_position, self.q[:, self.at])
 
     def improve(self, position, orientation):
         self.position[:], self.orientation[:] = position, orientation
         self.work()
-        return self.q[:, : self.arm]
+        return self.q[:, self.at]

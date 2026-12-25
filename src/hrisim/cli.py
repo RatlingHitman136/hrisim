@@ -50,13 +50,13 @@ def replay(folder, port):
 
 
 def main(arguments=None):
-    parser = argparse.ArgumentParser(prog="hrisim", description="Test robot arms around zones they must not enter.")
+    parser = argparse.ArgumentParser(prog="hrisim", description="Test robots around zones they must not enter.")
     commands = parser.add_subparsers(dest="command", required=True)
     resume = "go on with a run that was stopped, failed or was ended by force"
     for name, text in (("check", "check a config file without running it"), ("resume", resume), ("run", "run a config file")):
         command = commands.add_parser(name, help=text)
         command.add_argument("folder" if name == "resume" else "file")
-        own = "make your own controller, task, filter or zone behavior known under its class name. Can be repeated"
+        own = "make your own controller, task, filter, zone behavior or robot known under its class name. Can be repeated"
         command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
         if name != "check":
             command.add_argument("--device", default="cuda:0", help="cuda:0 (default), or cpu, which is very slow")
@@ -64,6 +64,7 @@ def main(arguments=None):
     command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
     command.add_argument("folder")
     command.add_argument("--port", type=int, help="where to show it, otherwise any free port")
+    command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
     command = commands.add_parser("serve", help="start the website")
     command.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (default) for this computer only, 0.0.0.0 for the whole network, with a token")
     command.add_argument("--port", type=int, default=8000)
@@ -73,22 +74,23 @@ def main(arguments=None):
     import warp as wp
 
     wp.config.log_level = wp.LOG_WARNING
-    if options.command == "replay":
-        return replay(Path(options.folder), options.port)
+    if options.command in ("resume", "replay"):
+        if source := read_json(Path(options.folder) / "status.json").get("source"):
+            sys.path.insert(0, source)  # where your own classes and robots were when the run began
     try:
         for name in options.allow:
             allow(name)
     except ValueError as error:
         print(f"--allow: {error}", file=sys.stderr)
         return 1
+    if options.command == "replay":
+        return replay(Path(options.folder), options.port)
     if options.command == "serve":
         from hrisim.server.app import serve
 
         return serve(options.host, options.port, options.token, options.allow)
     if options.command == "resume":
         options.file = Path(options.folder) / "config.yaml"
-        if source := read_json(Path(options.folder) / "status.json").get("source"):
-            sys.path.insert(0, source)  # where your own classes were when the run began
     try:
         config = load(options.file)
     except (ConfigError, OSError) as error:

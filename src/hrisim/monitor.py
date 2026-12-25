@@ -58,7 +58,7 @@ class Monitor:
         self.rules = [int(section.mode == "stop"), round(section.reaction_time_s / dt), deceleration * dt]
         zeros = lambda: wp.zeros(num_envs, dtype=int, device=device)
         self.phase_wp, self.wait, self.stops_wp = zeros(), zeros(), zeros()
-        self.braking, self.command_wp = (wp.zeros((num_envs, physics.arm), dtype=float, device=device) for _ in range(2))
+        self.braking, self.command_wp = (wp.zeros((num_envs, physics.joints), dtype=float, device=device) for _ in range(2))
         self.phase, self.stops, self.command = wp.to_torch(self.phase_wp), wp.to_torch(self.stops_wp), wp.to_torch(self.command_wp)
 
     def start(self, starting):

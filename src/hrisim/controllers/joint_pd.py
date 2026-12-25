@@ -7,6 +7,8 @@ from hrisim.controllers.base import Controller
 class JointPD(Controller):
     """Moves to the task's target: inverse kinematics gives joint positions, the remaining error gives joint speeds."""
 
+    needs = ("end_effector", "fixed_base")
+
     class Params(Params):
         gain: float = Field(4.0, gt=0)  # speed per radian of error
         max_speed: float = Field(1.5, gt=0)  # rad/s

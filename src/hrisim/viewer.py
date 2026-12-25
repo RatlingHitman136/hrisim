@@ -62,12 +62,10 @@ class Viewer:
     """Draws frames of one environment. Give it frames with `show`; it draws the newest one about 20 times per second."""
 
     def __init__(self, robot, objects, robot_bodies, port=None):
-        """robot: its name. robot_bodies: how many bodies of a frame belong to it. The human's follow, then the objects."""
-        from hrisim.robots import get
-
+        """robot: its description. robot_bodies: how many bodies of a frame belong to it. The human's follow, then the objects."""
         # The human is drawn as plain capsules, so the copy needs only the robot and the objects. It never moves by
         # itself, so the physics rate does not matter.
-        self.model, _ = build_scene(get(robot), 1, 0.002, "cpu", None, objects)
+        self.model, _ = build_scene(robot, 1, 0.002, "cpu", None, objects)
         self.state = self.model.state()
         self.robot_bodies = robot_bodies
         self.port = port or free_port()
@@ -165,7 +163,7 @@ class Recorder:
         rows = np.concatenate(self.kept) if self.kept else np.zeros((0, self.frames.size), dtype=np.float32)
         rows = rows[rows[:, 1] < self.frames.sim.metrics.rounds]  # only its counted episodes
         layout = dict(robot_bodies=self.frames.robot_bodies, bodies=self.frames.bodies, people=self.frames.people, slots=self.frames.slots)
-        # With the robot and the objects in it, playing it back needs neither the config nor your own classes.
+        # With the robot's name and the objects in it, playing it back needs neither the config nor your own classes.
         config = self.frames.sim.config
         objects = json.dumps([asdict(o) for o in config.task_class.objects(config.task_params)])
         with replacing(path, "wb") as file:
@@ -176,13 +174,14 @@ def replay(folder, port=None, speed=1.0):
     """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer."""
     from types import SimpleNamespace
 
+    from hrisim.config import find_class
     from hrisim.tasks import Object
 
     data = np.load(folder / "replay.npz")
     frames = Frames.__new__(Frames)
     frames.bodies, frames.people, frames.slots = int(data["bodies"]), int(data["people"]), int(data["slots"])
     objects = [Object(**o) for o in json.loads(str(data["objects"]))]
-    shown = Viewer(str(data["robot"]), objects, int(data["robot_bodies"]), port)
+    shown = Viewer(find_class("robot", str(data["robot"])), objects, int(data["robot_bodies"]), port)
     rows = data["frames"]
 
     def play():
