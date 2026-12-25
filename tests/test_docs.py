@@ -10,7 +10,7 @@ from conftest import WALL, make_config
 
 from hrisim import cli
 from hrisim.config import check
-from hrisim.loop import Simulation
+from hrisim.simulator.loop import Simulation
 
 DOCS = Path(__file__).parent.parent / "docs/interfaces"
 

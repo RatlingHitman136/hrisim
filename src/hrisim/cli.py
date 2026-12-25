@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 
 from hrisim.config import ConfigError, allow, load
-from hrisim.folders import read_json
+from hrisim.runs.folders import read_json
 
 RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 
@@ -32,7 +32,7 @@ def show(summary):
 
 
 def replay(folder, port):
-    from hrisim.viewer import replay
+    from hrisim.runs.viewer import replay
 
     if not (folder / "replay.npz").exists():
         print(f"{folder} has no recording. Runs keep one unless output.record_env is null.", file=sys.stderr)
@@ -101,9 +101,9 @@ def main(arguments=None):
         print(f"{options.file} is fine")
         return 0
 
-    from hrisim.checkpoint import FILE, CannotResume
-    from hrisim.loop import SimulationError
-    from hrisim.runner import run
+    from hrisim.runs.checkpoint import FILE, CannotResume
+    from hrisim.simulator.loop import SimulationError
+    from hrisim.runs.runner import run
 
     if "cuda" in options.device and not wp.is_cuda_available():
         print("No NVIDIA GPU found. Use --device cpu for a small, slow test.", file=sys.stderr)

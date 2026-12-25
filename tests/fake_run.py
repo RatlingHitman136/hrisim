@@ -13,7 +13,7 @@ from websockets.datastructures import Headers
 from websockets.http11 import Response
 from websockets.sync.server import serve
 
-from hrisim.folders import process_start, write_status
+from hrisim.runs.folders import process_start, write_status
 
 command, target = sys.argv[1], Path(sys.argv[2])
 folder = Path(sys.argv[sys.argv.index("--folder") + 1]) if command == "run" else target  # resume and replay name the folder itself

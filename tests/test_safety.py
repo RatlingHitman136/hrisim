@@ -7,10 +7,10 @@ import warp as wp
 from conftest import WALL, make_config
 from scipy.optimize import nnls
 
-from hrisim.filters.solver import Solver, speeds
-from hrisim.loop import Simulation
-from hrisim.metrics import RESULTS, VALUES
-from hrisim.monitor import FREE, STOPPED
+from hrisim.robot.filters.solver import Solver, speeds
+from hrisim.simulator.loop import Simulation
+from hrisim.simulator.metrics import RESULTS, VALUES
+from hrisim.simulator.monitor import FREE, STOPPED
 
 EVERYWHERE = {"name": "everywhere", "shape": {"type": "sphere", "radius": 3}}
 PERSON = {"name": "person", "attach_to": "human"}
@@ -156,16 +156,16 @@ def test_no_safe_speed_means_standing_still_and_saying_so(device):
     sim = Simulation(make_config(controller={"type": "helpers:Turns"}, filters=[{"type": "cbf"}], zones={"items": squeeze}), device)
     for _ in range(10):
         sim.step()
-    assert (sim.monitor.command[:, 0] == 0.5).all() and not sim.metrics.no_safe.any()
+    assert (sim.drive.command[:, 0] == 0.5).all() and not sim.metrics.no_safe.any()
     for _ in range(20):
         sim.step()
-    assert (sim.monitor.command == 0).all() and (sim.metrics.no_safe == 20).all()
+    assert (sim.drive.command == 0).all() and (sim.metrics.no_safe == 20).all()
 
 
 def test_filters_run_in_order_and_see_each_others_result(device):
     sim = Simulation(make_config(controller={"type": "helpers:Turns"}, filters=[{"type": "helpers:Halves"}] * 2), device)
     sim.step()
-    assert torch.allclose(sim.monitor.command[:, 0], torch.tensor(0.125, device=device)) and (sim.metrics.filtered == 1).all()
+    assert torch.allclose(sim.drive.command[:, 0], torch.tensor(0.125, device=device)) and (sim.metrics.filtered == 1).all()
 
 
 # --- monitor -----------------------------------------------------------------
@@ -178,9 +178,9 @@ def test_a_violation_of_one_physics_step_is_recorded(device):
     assert (value(sim, "min_clearance_m") < -1).all() and (value(sim, "protective_stops") == 0).all()
 
 
-def follow_a_stop(device, **monitor):
-    """Joint speed and monitor phase at every physics step, with a violation from 0.2 to 1.0 seconds."""
-    appears = {**EVERYWHERE, "active": [[0.2, 1.0]]}
+def follow_a_stop(device, until=1.0, **monitor):
+    """Joint speed and monitor phase at every physics step, with a violation from 0.2 seconds on."""
+    appears = {**EVERYWHERE, "active": [[0.2, until]]}
     config = make_config(
         run={"episode_length_s": 2, "episodes_per_env": 1}, controller={"type": "helpers:Turns", "rate_hz": 500}, zones={"items": [appears]},
         monitor={"mode": "stop", **monitor},
@@ -212,13 +212,21 @@ def test_reaction_time_and_deceleration_can_be_set(device):
     assert abs(first * sim.dt - 0.2) <= sim.dt + 1e-9 and np.allclose(np.diff(target[first : first + 50]), -2 * sim.dt, atol=1e-4)
 
 
+def test_it_comes_to_a_stand_even_if_the_zone_is_clear_again(device):
+    """The violation lasts 0.05 s, braking takes 0.25 s."""
+    _, target, phase = follow_a_stop(device, until=0.25, reaction_time_s=0.0, joint_deceleration=2.0)
+    stopped = np.flatnonzero(phase == STOPPED)
+    assert abs(len(stopped) * 0.002 - 0.25) <= 0.006 and target[stopped[-1]] <= 0.004 + 1e-6
+    assert np.allclose(target[stopped[-1] + 1 :], 0.5), "and then it goes on"
+
+
 def test_the_monitor_overrules_the_filter(device):
     """A still command after a stop, although controller and filter want to move."""
     appears = {**EVERYWHERE, "active": [[0.1, 9]]}
     sim = Simulation(make_config(controller={"type": "helpers:Turns"}, filters=[{"type": "helpers:Halves"}], monitor={"mode": "stop"}, zones={"items": [appears]}), device)
     for _ in range(60):
         sim.step()
-    assert (sim.monitor.command[:, 0] == 0.25).all() and (sim.physics.target_velocity == 0).all()
+    assert (sim.drive.command[:, 0] == 0.25).all() and (sim.physics.target_velocity == 0).all()
     assert sim.physics.qd[:, :7].abs().max() < 1e-2
 
 

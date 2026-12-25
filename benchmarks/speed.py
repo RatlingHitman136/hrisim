@@ -17,7 +17,7 @@ def measure(envs, safety=False):
 
     wp.config.log_level = wp.LOG_WARNING
     from hrisim.config import check
-    from hrisim.loop import Simulation
+    from hrisim.simulator.loop import Simulation
 
     wall = {"shape": {"type": "box", "size": [0.3, 0.3, 0.4]}}
     walls = [{"name": f"wall-{i}", "position": [0.6, 0.6, 0.2 + i], **wall} for i in range(8 if safety else 16)]

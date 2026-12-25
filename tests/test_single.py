@@ -3,7 +3,7 @@
 import torch
 from conftest import WALL, make_config
 
-from hrisim.loop import Simulation
+from hrisim.simulator.loop import Simulation
 
 
 def test_a_wrapped_controller_does_the_same_as_its_batched_version(device):

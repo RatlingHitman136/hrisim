@@ -53,7 +53,7 @@ Save this as `my_controller.py`:
 ```python
 import torch
 
-from hrisim.controllers import JointPD
+from hrisim.robot import JointPD
 
 
 class BackOff(JointPD):

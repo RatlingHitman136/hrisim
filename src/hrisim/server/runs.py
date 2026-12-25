@@ -22,7 +22,7 @@ from websockets.sync.client import connect
 
 from hrisim.cli import RESULTS
 from hrisim.config import ConfigError, check
-from hrisim.folders import alive, new_folder, process_start, read_json, write_status
+from hrisim.runs.folders import alive, new_folder, process_start, read_json, write_status
 
 ACTIVE = ("starting", "running")  # these use the GPU
 CHECKPOINT = "checkpoint.npz"  # what a run can go on from, see checkpoint.py

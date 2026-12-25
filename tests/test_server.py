@@ -18,7 +18,7 @@ from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
 from hrisim import config
-from hrisim.folders import alive, free_port, read_json, write_status
+from hrisim.runs.folders import alive, free_port, read_json, write_status
 from hrisim.server import runs as server_runs
 from hrisim.server.app import create_app
 from hrisim.server.runs import Runs
@@ -251,7 +251,7 @@ def test_import_paths_and_bad_configs_are_refused(site, tmp_path, monkeypatch):
 
 
 def test_your_own_controller_runs_once_the_server_allows_it(site, tmp_path, monkeypatch):
-    from hrisim import controllers
+    from hrisim.robot import controllers
 
     monkeypatch.setattr(controllers, "BUILT_IN", dict(controllers.BUILT_IN))
     config.allow("helpers:Still")

@@ -51,5 +51,8 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-25 | One robot per environment, no swarms for now | Several per environment would change nearly every array. New code keeps the row of a robot and its environment apart, so that it stays possible |
 | 2026-12-25 | Walking uses trained policies from others, no training here | Training stays out of scope |
 | 2026-12-25 | Tasks and controllers say what a robot must have, in `needs` | A wrong combination is refused before the run, with a reason, instead of failing somewhere inside |
-| 2026-12-25 | Gravity is compensated only for robots with a fixed base | A free robot would float |
+| 2026-12-25 | Gravity is compensated only for robots with a fixed base | A free robot would float. Since then a [setting of the robot](interfaces/robot.md#what-it-contains) |
 | 2026-12-25 | The commanded joints must follow one another in the robot's file | Controllers then read and write simulator memory directly, without a copy at every step |
+| 2026-12-25 | The code is split into `robot/`, what would also exist on a real robot, and `simulator/`, what replaces reality | One can see at a glance what a real robot would run. A test keeps the first from using the second |
+| 2026-12-25 | Gravity compensation is a setting of the robot, joint by joint, not of the simulator or the controller | Many real arms do it in their firmware, others do not. A controller tested here must not add it a second time on the real robot |
+| 2026-12-25 | The safety system says that a robot has to stop, the robot decides how | An arm brakes its joints, a drone will have to hover |

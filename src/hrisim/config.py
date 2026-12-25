@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 import yaml
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, ValidationError, ValidationInfo, model_validator
 
-from hrisim.robots import Robot
+from hrisim.interface import COMMANDS, GROUPS
 
 SHAPES = ("sphere", "capsule", "box", "half_space")
 LATER = "is described in the docs but not available yet"
@@ -17,8 +17,8 @@ HUMAN_LINKS = (
     "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
 )  # fmt: skip
 CLASSES = {
-    "task": ("hrisim.tasks", "Task"), "controller": ("hrisim.controllers", "Controller"),
-    "filter": ("hrisim.filters", "Filter"), "behavior": ("hrisim.zone_behaviors", "ZoneBehavior"), "robot": ("hrisim.robots", "Robot"),
+    "task": ("hrisim.scenario.tasks", "Task"), "controller": ("hrisim.robot.controllers", "Controller"),
+    "filter": ("hrisim.robot.filters", "Filter"), "behavior": ("hrisim.scenario.zone_behaviors", "ZoneBehavior"), "robot": ("hrisim.robot.models", "Robot"),
 }  # fmt: skip
 
 
@@ -226,7 +226,7 @@ class Config:
     monitor: Monitor
     physics: PhysicsSection
     output: Output
-    robot_description: Robot
+    robot_description: "hrisim.robot.Robot"  # noqa: F821  imported only when needed, because the robot side imports this module
     task_class: type
     task_params: Params
     controller_class: type
@@ -390,7 +390,7 @@ def check(raw, imports=True):
     if run and output and output.record_env is not None and output.record_env >= run.num_envs:
         problems.append(f"output.record_env: there are only {run.num_envs} environments, numbered from 0")
     if run and (target := run.target_precision):
-        from hrisim.results import METRICS
+        from hrisim.simulator.statistics import METRICS
 
         if target.metric not in METRICS:
             problems.append(f"run.target_precision.metric: unknown metric '{target.metric}'. Known: {', '.join(METRICS)}")
@@ -432,7 +432,7 @@ def check(raw, imports=True):
     readers = [(f"filters[{i}]", found) for i, (_, found, _) in enumerate(filters)]
     if "controller" in classes:
         mode = classes["controller"].mode
-        if mode not in ("joint_velocity", "joint_torque"):
+        if mode not in COMMANDS:
             problems.append(f"controller.type: command mode '{mode}' {LATER}")
         readers.insert(0, ("controller", classes["controller"]))
         for where, found in readers[1:]:
@@ -444,7 +444,7 @@ def check(raw, imports=True):
         for group in found.groups:
             if missing.get(group):
                 problems.append(f"{where}.type: needs the '{group}' observations, but this run has no {group}")
-            elif group not in ("meta", "robot", "task", "zones", "human", "model"):
+            elif group not in GROUPS:
                 problems.append(f"{where}.type: unknown observation group '{group}'")
     for where, found in [*([("task", classes["task"])] if "task" in classes else []), *readers] if robot else []:
         needs = [*getattr(found, "needs", ()), *(["fixed_base"] if "model" in getattr(found, "groups", ()) else [])]

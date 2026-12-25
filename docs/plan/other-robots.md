@@ -6,6 +6,7 @@ The same tool should test any robot around zones and people, not only arms. One 
 | --- | --- | --- |
 | 1. Trial | Can Newton move wheels, a drone and legs fast and stable enough? | Done on 2026-12-25 |
 | 2. General core | The code no longer assumes an arm. Your own robots, with a fixed or a free base | Done on 2026-12-25 |
+| Split | `robot/` and `simulator/` are separate, with a test that keeps them so | Done on 2026-12-25 |
 | 3. Wheels (0.2) | A driving command, going to places, and a safety filter that knows how far a robot needs to stop | Not started |
 | 4. Drones (0.3) | A flying command and a flight controller. The protective stop means hovering | Not started |
 | 5. Legs (0.4) | A walking robot with a ready-made policy that follows the driving command | Not started |
@@ -49,3 +50,15 @@ What it means for the next steps:
 | Arms are as fast as before | 3.63 ms per control step, was 3.65. With the person and the filter 6.55 ms, was 6.53 |
 | Your own robot works | The cart in the [guide](../interfaces/robot.md#adding-your-own-robot) runs, stops, is measured, recorded and replayed. The tests take it from the page itself. An arm with six joints works with everything built in |
 | Automatic tests | 175 in total. Of 16 faults put into the new code on purpose, the tests caught 15; after one stronger check they catch all |
+
+## The split between robot and simulator
+
+Before the first new robot, the code was sorted by [what would also exist on a real robot](../architecture.md#two-sides-robot-and-simulator). Steps 3 to 5 work exactly at this border: a robot's own way to move and to stop goes into its firmware, `robot/drive.py`.
+
+| Goal | Result |
+| --- | --- |
+| Everything behaves as before | 29,696 episodes with the same starts, results, violations and protective stops: the six examples, and two runs in which the protective stop acts |
+| As fast as before | 3.67 ms per control step, was 3.65. With the person and the filter 6.54 ms, was 6.55 |
+| Gravity compensation is a setting of the robot | An arm on the cart now holds itself up while the cart rests on its wheels |
+| Automatic tests | 185 in total. Of 14 faults put into the split parts on purpose, the tests caught 12; after two more checks they catch all |
+| Memory | 0.06 GB more with 1,024 environments, because the kinematics have a model of their own |

@@ -1,6 +1,6 @@
 import torch
 
-from hrisim import randomness
+from hrisim.simulator import randomness
 
 
 def draw(envs, device, seed=1, episode=0, attempt=0, stream=randomness.TASK, count=5):

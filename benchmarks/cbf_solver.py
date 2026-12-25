@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "tests"))
 from conftest import make_config  # noqa: E402
 from test_safety import exact  # noqa: E402
 
-from hrisim.loop import Simulation  # noqa: E402
-from hrisim.observation import Observation  # noqa: E402
+from hrisim.simulator.loop import Simulation  # noqa: E402
+from hrisim.simulator.observe import Observation  # noqa: E402
 
 ROBOTS = 1024
 

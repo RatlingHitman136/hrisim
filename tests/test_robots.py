@@ -9,11 +9,12 @@ import pytest
 import torch
 from conftest import WALL, make_config, raw_config
 
-from hrisim import cli, runner, viewer
+from hrisim import cli
+from hrisim.runs import runner, viewer
 from hrisim.config import check
-from hrisim.loop import Simulation
-from hrisim.metrics import VALUES
-from hrisim.robots import Link, Robot
+from hrisim.simulator.loop import Simulation
+from hrisim.simulator.metrics import VALUES
+from hrisim.robot import FR3, Link, Robot
 
 PAGE = (Path(__file__).parent.parent / "docs/interfaces/robot.md").read_text()
 ARM = """
@@ -157,7 +158,7 @@ def test_what_a_robot_lacks_is_said_before_the_run(cart):
     assert found(**mine) == []
     assert "filters[0].type: needs a robot with a fixed base" in found(**mine, filters=[{"type": "cbf"}], zones={"items": [WALL]})[0]
     assert "unknown robot 'r2d2'. Known: franka_fr3" in found(robot={"type": "r2d2"}, **mine)[0]
-    assert "is not a hrisim.robots.Robot" in found(robot={"type": "my_cart:Drive"}, **mine)[0]
+    assert "is not a hrisim.robot.models.Robot" in found(robot={"type": "my_cart:Drive"}, **mine)[0]
     assert "--allow" in check(raw_config(robot={"type": "my_cart:CART"}, **mine), imports=False)[1][0], "the website never imports it"
 
 
@@ -172,6 +173,40 @@ def test_joints_that_are_not_in_a_row_are_refused(cart, device):
     cart.TANGLED = dataclasses.replace(cart.CART, joints=("right", "left"))
     with pytest.raises(ValueError, match="right, left do not follow one another"):
         drive(cart, device, robot={"type": "my_cart:TANGLED"})
+
+
+def test_an_arm_on_the_cart_holds_itself_up_but_not_the_cart(cart, device):
+    """Gravity compensation belongs to the robot, joint by joint."""
+    file = Path(cart.__file__).with_name("mobile.xml")
+    cart_xml, end = file.with_name("cart.xml").read_text(), "    </body>\n  </worldbody>"
+    arm = """<body name="upper" pos="0 0 0.14"><joint name="shoulder" axis="0 1 0"/><geom type="capsule" fromto="0 0 0 0 0 0.3" size="0.03" mass="1"/>
+             <body name="lower" pos="0 0 0.3"><joint name="elbow" axis="0 1 0"/><geom type="capsule" fromto="0 0 0 0 0 0.25" size="0.025" mass="0.6"/></body></body>"""
+    file.write_text(cart_xml.replace(end, arm + end))
+    pair = lambda wheel, joint: (wheel, wheel, joint, joint)
+    links = tuple(Link(name, name, (((0, 0, 0), (0, 0, 0.25), 0.05),)) for name in ("upper", "lower"))
+    mobile = dataclasses.replace(
+        cart.CART, name="mobile", file=lambda: file, joints=("left", "right", "shoulder", "elbow"), lower=pair(-1e9, -3.0), upper=pair(1e9, 3.0), max_velocity=pair(20.0, 3.0),
+        max_torque=pair(20.0, 40.0), motor_inertia=pair(0.02, 0.05), velocity_gain=pair(10.0, 20.0), home=(0, 0, 0.8, 0.6), end_effector="lower", links=cart.CART.links + links,
+    )  # fmt: skip
+    cart.HOLDS, cart.SINKS = dataclasses.replace(mobile, compensated=("shoulder", "elbow")), mobile
+    cart.Wheels = type("Wheels", (cart.Controller,), {"act": lambda self, see: torch.tensor([[5.0, 5.0, 0.0, 0.0]], device=device).expand(self.context.num_envs, 4)})
+    moved = {}
+    for name in ("HOLDS", "SINKS"):
+        sim = drive(cart, device, robot={"type": f"my_cart:{name}", "start_noise": 0}, controller={"type": "my_cart:Wheels"}, run={"episode_length_s": 100})
+        for _ in range(100):
+            sim.step()
+        moved[name] = (sim.robot_view.joint_position[:, 2:] - torch.tensor([0.8, 0.6], device=device)).abs().max()
+        assert torch.allclose(sim.robot_view.base_position[:, 2], torch.full((8,), 0.08, device=device), atol=3e-3), "the cart still rests on its wheels"
+        assert (sim.robot_view.base_position[:, 0] > 0.3).all()
+    assert moved["HOLDS"] < 0.03 and moved["SINKS"] > 0.1, moved
+
+
+def test_a_torque_controller_carries_what_the_robot_does_not(cart, device):
+    cart.LIMP = dataclasses.replace(FR3, compensated=())
+    sim = Simulation(make_config(robot={"type": "my_cart:LIMP"}, controller={"type": "osc"}, run={"episodes_per_env": 1, "episode_length_s": 6}), device)
+    while not sim.done():
+        sim.step()
+    assert (sim.metrics.result == 0).all()
 
 
 @pytest.mark.parametrize("controller, filters", [("joint_pd", []), ("osc", []), ("joint_pd", [{"type": "cbf"}])])

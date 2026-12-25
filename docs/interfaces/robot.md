@@ -2,11 +2,11 @@
 
 **Status: draft.** Shared conventions are in the [interfaces overview](README.md).
 
-A robot description says what the simulator needs to know about a robot beyond its model file. One is built in, the Franka FR3, in `src/hrisim/robots/franka_fr3.py`. You can [add your own](#adding-your-own-robot).
+A robot description says what one needs to know about a robot beyond its model file. One is built in, the Franka FR3, in `src/hrisim/robot/models/franka_fr3.py`. You can [add your own](#adding-your-own-robot).
 
 A robot is one of two kinds:
 
-- **With a fixed base,** such as an arm. It is bolted to the origin of its environment, and the simulator compensates gravity.
+- **With a fixed base,** such as an arm. It is bolted to the origin of its environment.
 - **With a free base,** such as anything on wheels or legs. It starts at the origin, facing along x, and has to carry its own weight.
 
 *Not available yet:* driving and flying as commands of their own. Until then, a free robot is moved through its joints, for example its wheels.
@@ -32,6 +32,7 @@ These have a default and can be left out:
 | --- | --- | --- | --- |
 | `fixed_base` | Whether the base is bolted down | Yes | Yes |
 | `start_height` | Height of a free base at the start | 0 | Not used |
+| `compensated` | The joints that the robot itself keeps from sinking under their weight, so that its controller does not have to. Many real arms do this in their firmware. A tuple of joint names, `()` for none | All with a fixed base, none with a free one | All |
 | `floor` | Height of the floor that people walk on, seen from the robot's origin | 0 | −0.75, because it stands on a table |
 | `end_effector` | The body whose pose counts as the end effector | None | Between the fingertips |
 | `finger_*` | The gripper's joints, travel, inertia and gains. The links of its two fingers must be called `left_finger` and `right_finger`, and the last link `payload` | No gripper | 40 mm per finger |
@@ -64,7 +65,7 @@ A link with two capsules still counts as one link. Its clearance is the smaller 
 The capsules are fitted from the collision meshes and stored as numbers. To fit them again:
 
 ```sh
-uv run python -m hrisim.robots.fit franka_fr3
+uv run python -m hrisim.robot.fit franka_fr3
 ```
 
 ## Adding your own robot
@@ -103,9 +104,9 @@ from pathlib import Path
 
 import torch
 
-from hrisim.controllers import Controller
-from hrisim.robots import Link, Robot
-from hrisim.tasks import Task
+from hrisim.robot import Controller
+from hrisim.robot import Link, Robot
+from hrisim.scenario import Task
 
 RADIUS, HALF_TRACK = 0.08, 0.2  # of the wheels, and half the distance between them, in meters
 WHEEL = (((0, -0.02, 0), (0, 0.02, 0), 0.081),)
@@ -183,8 +184,9 @@ zones:
 uv run hrisim run my_cart.yaml
 ```
 
-- **The capsules** can be calculated instead of guessed. This prints them for every link: `uv run python -m hrisim.robots.fit my_cart:CART`.
+- **The capsules** can be calculated instead of guessed. This prints them for every link: `uv run python -m hrisim.robot.fit my_cart:CART`.
 - **On the website** use `type: CART`, `GoTo` and `Drive`, after starting it with `hrisim serve --allow my_cart:CART --allow my_cart:GoTo --allow my_cart:Drive`.
+- **An arm on the cart** is one robot whose joints are the wheels and the arm's joints, in this order in the file. Name the arm's joints in `compensated`, otherwise the arm sinks. It needs a controller and a task of its own for now.
 - **An arm** needs no task or controller of its own. Describe it with `end_effector`, and `reach`, `joint_pd` and the CBF filter work with any number of joints, and `osc` with six or more.
 
 ## Open decisions

@@ -8,11 +8,11 @@ import torch
 import warp as wp
 from conftest import WALL, make_config
 
-from hrisim import physics as P
 from hrisim.config import Solver
-from hrisim.loop import Simulation
-from hrisim.physics import Physics
-from hrisim.robots import FR3
+from hrisim.simulator.loop import Simulation
+from hrisim.simulator.physics import Physics
+from hrisim.robot import FR3
+from hrisim.robot.drive import Drive
 
 
 @pytest.fixture(scope="module")
@@ -20,14 +20,16 @@ def sim(device):
     return Simulation(make_config(run={"episode_length_s": 100}, zones={"items": [WALL]}), device)
 
 
-def without_motors(device, monkeypatch=None):
-    """How far the arm moves in one second with no motors."""
-    if monkeypatch:
-        monkeypatch.setattr(P.newton, "eval_inverse_dynamics_passive", lambda *a, **k: None)
-    physics = Physics(dataclasses.replace(FR3, velocity_gain=(0.0,) * 7), 2, 0.002, Solver(), device)
+def without_motors(device, **changes):
+    """How far the arm moves in one second when its motors follow no speed. changes: to the robot description."""
+    robot = dataclasses.replace(FR3, velocity_gain=(0.0,) * 7, **changes)
+    physics = Physics(robot, 2, 0.002, Solver(), device)
+    drive, go_on = Drive(robot, physics.motors, 0.02, torque=False), wp.zeros(2, dtype=int, device=device)
     home = torch.tensor(FR3.home, device=device).repeat(2, 1)
     physics.reset(torch.ones(2, dtype=torch.bool, device=device), home)
     for _ in range(500):
+        physics.weigh()
+        drive.tick(go_on)
         physics.tick()
         physics.advance()
     return torch.rad2deg((physics.q[:, :7] - home).abs().max()).item()
@@ -37,8 +39,13 @@ def test_gravity_compensation_holds_the_arm(device):
     assert without_motors(device) < 1
 
 
-def test_the_arm_falls_without_gravity_compensation(device, monkeypatch):
-    assert without_motors(device, monkeypatch) > 45
+def test_the_arm_falls_without_gravity_compensation(device):
+    assert without_motors(device, compensated=()) > 45
+
+
+def test_a_joint_that_is_not_there_cannot_compensate_gravity(device):
+    with pytest.raises(ValueError, match="no joint elbow that could compensate gravity"):
+        without_motors(device, compensated=("elbow",))
 
 
 def test_goals_are_reachable_and_kinematics_agree(device):
@@ -47,7 +54,10 @@ def test_goals_are_reachable_and_kinematics_agree(device):
     everyone = torch.ones(256, dtype=torch.bool, device=device)
     simulation.reset()
     position, orientation = simulation.task.goal()
-    kinematics = simulation.controller.kinematics
+    robot, kinematics = simulation.robot_view, simulation.controller.kinematics
+    where, turned = simulation.task.context.forward_kinematics(robot.joint_position)
+    assert torch.allclose(where, robot.ee_position, atol=1e-5) and torch.allclose(turned, robot.ee_orientation, atol=1e-5), "the robot's own model agrees with the simulator"
+    assert robot.ee_position.std(0).min() > 0.02, "and not only because all arms stand alike"
     kinematics.restart(everyone, simulation.robot_view.joint_position)
     for _ in range(30):
         joints = kinematics.improve(position, orientation)

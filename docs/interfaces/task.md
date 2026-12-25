@@ -74,7 +74,7 @@ The target plays no part in judging success.
 
 ## Tasks that ship with the tool
 
-A task is a class based on `hrisim.tasks.Task`. `src/hrisim/tasks/reach.py` is a short example, and `src/hrisim/tasks/pick_and_place.py` uses every part.
+A task is a class based on `hrisim.scenario.Task`. In `src/hrisim/scenario/tasks/`, `reach.py` is a short example, and `pick_and_place.py` uses every part.
 
 | Name | Goal | Success | Failure |
 | --- | --- | --- | --- |
@@ -117,7 +117,7 @@ This is a complete task: touch a random point in a box in front of the robot.
 ```python
 import torch
 
-from hrisim.tasks import Task
+from hrisim.scenario import Task
 
 
 class Touch(Task):

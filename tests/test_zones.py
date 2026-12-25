@@ -4,9 +4,9 @@ import torch
 import warp as wp
 from conftest import WALL, make_config
 
-from hrisim import zones as Z
-from hrisim.robots import FR3, Link
-from hrisim.zones import Zones
+from hrisim.simulator import zones as Z
+from hrisim.robot import FR3, Link
+from hrisim.simulator.zones import Zones
 
 SHAPES = {
     "sphere": {"type": "sphere", "radius": 0.6},
@@ -135,7 +135,7 @@ def test_goal_inside_a_zone_is_found(device):
 
 
 def test_capsules_cover_the_real_links():
-    from hrisim.robots.fit import outside, sticks_out, surface_points
+    from hrisim.robot.fit import outside, sticks_out, surface_points
 
     links = [link for link in FR3.links if link.name != "payload"]
     surfaces = surface_points(FR3, [link.body for link in links])

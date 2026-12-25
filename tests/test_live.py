@@ -12,11 +12,11 @@ import torch
 from conftest import WALL, make_config
 from websockets.asyncio.client import connect
 
-from hrisim import runner, tracking, viewer
-from hrisim.live import ALL_DONE, Channel, Live
-from hrisim.loop import Simulation
-from hrisim.metrics import RESULTS
-from hrisim.results import write
+from hrisim.runs import runner, tracking, viewer
+from hrisim.runs.live import ALL_DONE, Channel, Live
+from hrisim.simulator.loop import Simulation
+from hrisim.simulator.metrics import RESULTS
+from hrisim.runs.results import write
 
 
 class Watcher:

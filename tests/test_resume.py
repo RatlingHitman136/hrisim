@@ -15,11 +15,12 @@ import yaml
 from conftest import WALL, make_config, raw_config
 from test_live import rows
 
-from hrisim import checkpoint, cli, runner, tracking
-from hrisim.checkpoint import FILE, CannotResume
-from hrisim.folders import read_json
-from hrisim.live import Live
-from hrisim.loop import Simulation
+from hrisim import cli
+from hrisim.runs import checkpoint, runner, tracking
+from hrisim.runs.checkpoint import FILE, CannotResume
+from hrisim.runs.folders import read_json
+from hrisim.runs.live import Live
+from hrisim.simulator.loop import Simulation
 
 NEAR = {**WALL, "position": [0.6, {"min": 0.3, "max": 0.4}, 0.2], "margin": {"min": 0, "max": 0.05}}
 
@@ -85,7 +86,7 @@ def test_a_run_ended_by_force_goes_on_from_its_checkpoint(tmp_path, device, caps
     """Started from a terminal, with a controller that sits next to the config file."""
     home = tmp_path / "mine"
     home.mkdir()
-    (home / "my_controller.py").write_text("from hrisim.controllers import JointPD\n\n\nclass Mine(JointPD):\n    pass\n")
+    (home / "my_controller.py").write_text("from hrisim.robot.controllers import JointPD\n\n\nclass Mine(JointPD):\n    pass\n")
     raw = raw_config(run={"episodes_per_env": 6}, controller={"type": "my_controller:Mine"}, zones={"items": [NEAR]}, output={"folder": str(tmp_path / "runs"), "checkpoint_minutes": 0.01})
     (home / "run.yaml").write_text(yaml.safe_dump(raw))
     command = [sys.executable, "-m", "hrisim.cli"]
@@ -183,7 +184,7 @@ def test_different_seeds_agree_within_their_uncertainty(tmp_path, device):
 
 
 def test_the_checkpoint_is_never_half_written(tmp_path):
-    from hrisim.folders import replacing
+    from hrisim.runs.folders import replacing
 
     (tmp_path / "a").write_text("before")
     with pytest.raises(OSError), replacing(tmp_path / "a") as file:

@@ -5,9 +5,9 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
-from hrisim.controllers import Controller, JointPD, SingleRobot
-from hrisim.filters import Filter, Filtered
-from hrisim.zone_behaviors import ZoneBehavior
+from hrisim.robot.controllers import Controller, JointPD, SingleRobot
+from hrisim.robot.filters import Filter, Filtered
+from hrisim.scenario.zone_behaviors import ZoneBehavior
 
 
 class Still(Controller):

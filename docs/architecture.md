@@ -26,6 +26,27 @@ The orange blocks are where your own code goes. Reset and Evaluate call your [ta
 - **One run uses the GPU at a time** by default. Others wait in a queue.
 - **The website is optional.** A run started from the command line works without the server and still appears in the list.
 
+## Two sides: robot and simulator
+
+The code in `src/hrisim/` is split by one question: would this also exist on a real robot?
+
+| Folder | What is in it |
+| --- | --- |
+| `robot/` | **It would.** Robot descriptions, the robot's firmware (`drive.py`), kinematics, controllers and safety filters |
+| `simulator/` | **It replaces reality.** The control loop, physics, zones, people, sensors, the watching safety system, metrics |
+| `interface.py` | What the two exchange: observations one way, commands the other, and the motors underneath |
+| `scenario/` | What is being tested: tasks, and zones that move by themselves |
+| `runs/` | Running a config, saving results, checkpoints, the live connection and the 3D view |
+| `server/`, `web/` | The website |
+
+- **`robot/` never uses anything from `simulator/`.** The simulator may read the robot's description and call its firmware and kinematics, but it does not know which controllers and filters there are. A test checks this.
+- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, and it brakes. The simulator's safety system only says *that* the robot has to stop, not how.
+
+Two things stay simpler than reality:
+
+- Following a commanded joint speed is calculated inside the physics engine, because that is more stable. How strongly each joint does it comes from the robot description.
+- What the robot knows about itself, such as its mass matrix and its own weight, is exact. A real robot only has an estimate.
+
 ## How information flows
 
 ![Information flow from the browser through the server into a run, around the slow and fast loops, and out to the browser, the run folder and MLflow](images/information-flow.svg)
@@ -42,10 +63,10 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 | Section | What it does | What Newton provides |
 | --- | --- | --- |
 | Physics | Moves the robot and objects, reports unstable environments | Solver, robot import, contact overflow flags* |
-| Joint layer | Turns commands into torques, adds gravity compensation, brakes when the monitor says so | Joint drives, gravity torques* |
+| Drive, the robot's firmware | Passes commands to the motors, compensates gravity, brakes when the monitor says so | Joint drives, gravity torques* |
 | Human | Calculates the motion of the eight body capsules and their distance to the robot | Nothing |
 | Zones | Measures clearance for every link and zone | Some distance functions |
-| Safety monitor | Detects violations, then logs, stops or resets | Nothing |
+| Safety monitor | Detects violations, then logs, tells the robot to stop, or resets | Nothing |
 | Counters | Add up the metrics of each episode on the GPU | Nothing |
 | Reset | Draws new starts and checks that they are fair | Reset per environment |
 | Observe | Builds the observation groups that were asked for | Jacobian, mass matrix, gravity* |

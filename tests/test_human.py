@@ -8,9 +8,9 @@ from conftest import make_config
 from test_zones import rotate
 
 from hrisim.config import HUMAN_LINKS
-from hrisim.human import HAND, LOWER_ARM, UPPER_ARM, Human
-from hrisim.loop import Simulation
-from hrisim.robots import FR3
+from hrisim.simulator.human import HAND, LOWER_ARM, UPPER_ARM, Human
+from hrisim.simulator.loop import Simulation
+from hrisim.robot import FR3
 
 REACHING = {"type": "scripted", "motion": "reach", "speed": 0.6, "target": [0.5, 0.1, 0.4]}
 PERSON = {"name": "person", "attach_to": "human"}

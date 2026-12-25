@@ -33,9 +33,9 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 from hrisim.config import ConfigError
-from hrisim.folders import free_port
+from hrisim.runs.folders import free_port
 from hrisim.server.runs import NotPossible, Runs
-from hrisim.tracking import store
+from hrisim.runs.tracking import store
 
 LOCAL = ("127.0.0.1", "localhost", "::1")
 PAGE = Path(__file__).parent.parent / "web"

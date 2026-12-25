@@ -7,11 +7,11 @@ import warp as wp
 from conftest import make_config, raw_config
 
 from hrisim.config import check
-from hrisim.grasp import _decide
-from hrisim.loop import Simulation
-from hrisim.metrics import RESULTS
-from hrisim.tasks.pick_and_place import CARRY, CLOSE, LIFT, OPEN, multiply
-from hrisim.zones import NOT_VALID
+from hrisim.simulator.grasp import _decide
+from hrisim.simulator.loop import Simulation
+from hrisim.simulator.metrics import RESULTS
+from hrisim.scenario.tasks.pick_and_place import CARRY, CLOSE, LIFT, OPEN, multiply
+from hrisim.simulator.zones import NOT_VALID
 
 PICK = {"type": "pick_and_place"}
 
@@ -187,7 +187,7 @@ def test_a_held_cube_is_checked_against_zones_only_while_held(device):
 
 
 def test_the_task_adds_its_own_observations_and_metrics(device, tmp_path):
-    from hrisim.results import write
+    from hrisim.runs.results import write
 
     sim = Simulation(make_config(task=PICK, controller={"type": "helpers:ReadsEverything"}, human={"type": "scripted", "motion": "walk_in", "speed": 1}, zones={"items": [{"name": "p", "attach_to": "human"}]}), device)
     sim.step()

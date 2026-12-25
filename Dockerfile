@@ -13,7 +13,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 COPY examples ./examples
 RUN uv sync --locked --no-dev --no-editable
-RUN python -c "from hrisim.robots import get; print(get('franka_fr3').file())"
+RUN python -c "from hrisim.robot import FR3; print(FR3.file())"
 
 EXPOSE 8000
 # From inside a container, the website is open to the network, so it asks for a token. It prints a link that contains it.

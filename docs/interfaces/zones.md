@@ -127,7 +127,7 @@ A zone behavior controls how one zone moves or changes, for example a zone that 
 This is a complete behavior, a zone that grows for as long as the episode lasts:
 
 ```python
-from hrisim.zone_behaviors import ZoneBehavior
+from hrisim.scenario import ZoneBehavior
 
 
 class Grows(ZoneBehavior):

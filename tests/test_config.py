@@ -88,7 +88,7 @@ def test_resolved_config_describes_the_same_run(tmp_path):
 
 
 def test_your_own_controller_can_sit_next_to_the_config(tmp_path):
-    (tmp_path / "my_controller.py").write_text("from hrisim.controllers import Controller\nclass Mine(Controller):\n    pass\n")
+    (tmp_path / "my_controller.py").write_text("from hrisim.robot.controllers import Controller\nclass Mine(Controller):\n    pass\n")
     file = tmp_path / "run.yaml"
     file.write_text(yaml.safe_dump(raw_config(controller={"type": "my_controller:Mine"})))
     assert load(file).controller_class.__name__ == "Mine"

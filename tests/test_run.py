@@ -9,10 +9,12 @@ import pytest
 import torch
 from conftest import WALL, make_config, raw_config
 
-from hrisim import cli, results
-from hrisim.loop import Simulation, SimulationError
-from hrisim.metrics import VALUES
-from hrisim.runner import run
+from hrisim import cli
+from hrisim.runs import results
+from hrisim.simulator import statistics
+from hrisim.simulator.loop import Simulation, SimulationError
+from hrisim.simulator.metrics import VALUES
+from hrisim.runs.runner import run
 
 
 def start(config, device, steps=1):
@@ -125,12 +127,12 @@ def test_an_unfair_start_waits_and_is_drawn_again(device):
 
 
 def test_confidence_intervals():
-    assert results.rate(0, 100)["low"] == 0 and 0.03 < results.rate(0, 100)["high"] < 0.04
-    half = results.rate(50, 100)
+    assert statistics.rate(0, 100)["low"] == 0 and 0.03 < statistics.rate(0, 100)["high"] < 0.04
+    half = statistics.rate(50, 100)
     assert abs(half["low"] - 0.4038) < 1e-3 and abs(half["high"] - 0.5962) < 1e-3
-    mean = results.average(torch.tensor([1.0, 2.0, 3.0, float("nan")]))
+    mean = statistics.average(torch.tensor([1.0, 2.0, 3.0, float("nan")]))
     assert mean["episodes"] == 3 and mean["value"] == 2 and abs(mean["high"] - 2 - 1.96 / 3**0.5) < 1e-6
-    assert results.rate(0, 0)["value"] is None and results.average(torch.tensor([float("nan")]))["value"] is None
+    assert statistics.rate(0, 0)["value"] is None and statistics.average(torch.tensor([float("nan")]))["value"] is None
 
 
 def test_command_line(tmp_path, capsys, device):

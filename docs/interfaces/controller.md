@@ -18,7 +18,7 @@ A controller turns one observation into one command for every environment. A saf
 This is a complete controller that brings every joint to rest:
 
 ```python
-from hrisim.controllers import Controller
+from hrisim.robot import Controller
 
 
 class Brake(Controller):
@@ -78,9 +78,9 @@ flowchart LR
 
 A command also carries an optional gripper opening per environment, from 0 (closed) to 1 (open). To give one, return `(command, gripper)` instead of the command alone. Leaving it out keeps the last value, and every new episode starts with the gripper open. The built-in controllers pass on the task's `target_gripper`.
 
-**The joint layer** is a built-in PD controller that turns position and velocity targets into torques at the physics rate. It also adds gravity compensation, so the arm does not sag. Its gains belong to the robot, not to the controller, so controllers using these modes share the same low-level behavior.
+**The joint layer** is a built-in PD controller that turns position and velocity targets into torques at the physics rate. It also holds up the joints that [compensate gravity](robot.md#what-it-contains), so an arm does not sag. Its gains belong to the robot, not to the controller, so controllers using these modes share the same low-level behavior.
 
-**Torque commands exclude gravity.** The simulator adds gravity compensation, as Franka's own torque interface does. A zero torque command therefore holds the arm in place instead of letting it fall.
+**Torque commands exclude gravity** for every joint that compensates it by itself, as Franka's own torque interface does. A zero torque command therefore holds the FR3 in place instead of letting it fall. For a robot that does not, the controller has to add `model.gravity_torque`, as `osc` does.
 
 **Torque commands do not limit speed.** Torques beyond `max_torque` are clamped, but nothing stops a joint from turning faster than `max_velocity`, as the real robot would. In a protective stop the monitor slows each joint with a damping torque instead of the joint drive.
 
@@ -124,7 +124,7 @@ The last two are logged, so a user can see how often a filter steps in and how o
 ```python
 import torch
 
-from hrisim.filters import Filter, Filtered
+from hrisim.robot import Filter, Filtered
 
 
 class SlowNearZones(Filter):
@@ -171,7 +171,7 @@ A controller written for a single robot can run through a wrapper, `SingleRobot`
 ```python
 import numpy as np
 
-from hrisim.controllers import SingleRobot
+from hrisim.robot import SingleRobot
 
 
 class Homing:
