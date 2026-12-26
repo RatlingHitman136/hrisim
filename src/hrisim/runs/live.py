@@ -169,10 +169,12 @@ class Live:
         sim = self.sim
         result, violated = sim.metrics.result.cpu(), sim.metrics.zone.any(2).cpu()
         valid = (result >= 0) & (result != RESULTS.index("invalid"))
+        touched = sim.metrics.values[:, :, sim.metrics.names.index("collision_s")].cpu()[valid]
         counts = {name: int((result == i).sum()) for i, name in enumerate(RESULTS)}
         return {
             "episodes_done": int((result >= 0).sum()), "episodes_total": result.numel(), "counts": counts,
             "success_rate": rate(counts["success"], int(valid.sum())), "violation_rate": rate(int(violated[valid].sum()), int(valid.sum())),
+            "collision_rate": rate(int((touched > 0).sum()), int((~torch.isnan(touched)).sum())),
             "simulated_s": round(simulated_s, 2), "times_real_time": round(simulated_s / max(real_s, 1e-9), 3), "changes": len(self.changes),
         }  # fmt: skip
 

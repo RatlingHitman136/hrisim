@@ -12,7 +12,7 @@ from hrisim.config import Solver
 from hrisim.simulator.loop import Simulation
 from hrisim.simulator.physics import Physics
 from hrisim.robot import FR3
-from hrisim.robot.drive import Drive
+from hrisim.robot.drive import JointDrive
 
 
 @pytest.fixture(scope="module")
@@ -24,7 +24,7 @@ def without_motors(device, **changes):
     """How far the arm moves in one second when its motors follow no speed. changes: to the robot description."""
     robot = dataclasses.replace(FR3, velocity_gain=(0.0,) * 7, **changes)
     physics = Physics(robot, 2, 0.002, Solver(), device)
-    drive, go_on = Drive(robot, physics.motors, 0.02, torque=False), wp.zeros(2, dtype=int, device=device)
+    drive, go_on = JointDrive(robot, physics.motors, 0.02, torque=False), wp.zeros(2, dtype=int, device=device)
     home = torch.tensor(FR3.home, device=device).repeat(2, 1)
     physics.reset(torch.ones(2, dtype=torch.bool, device=device), home)
     for _ in range(500):

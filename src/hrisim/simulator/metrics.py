@@ -10,7 +10,7 @@ wp.set_module_options({"enable_backward": False})  # no gradients needed, so it 
 RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 VALUES = (
     "draws", "duration_s", "violated_share", "min_clearance_m", "speed_in_violation_mps", "min_separation_m", "speed_near_human_mps",
-    "path_length_m", "effort_n2m2s", "rms_jerk_mps3", "clamped_steps", "filtered_steps", "no_safe_command_steps", "protective_stops",
+    "collision_s", "path_length_m", "effort_n2m2s", "energy_j", "rms_jerk_mps3", "clamped_steps", "filtered_steps", "no_safe_command_steps", "protective_stops",
 )  # fmt: skip
 
 
@@ -27,6 +27,8 @@ class Totals:
     window_near: wp.array(dtype=float)
     path: wp.array(dtype=float)
     effort: wp.array(dtype=float)
+    energy: wp.array(dtype=float)
+    touched: wp.array(dtype=int)
     last: wp.array(dtype=wp.vec3)
     zone: wp.array2d(dtype=int)
 
@@ -35,7 +37,7 @@ class Totals:
 def _count(
     held: wp.array(dtype=bool), clearance: wp.array3d(dtype=float), body_q: wp.array2d(dtype=wp.transform),
     body_qd: wp.array2d(dtype=wp.spatial_vector), main: int, drive: wp.array2d(dtype=float), gravity: wp.array2d(dtype=float),
-    first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
+    before: wp.array2d(dtype=float), after: wp.array2d(dtype=float), gain: wp.array(dtype=float), touching: wp.array(dtype=int), first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
 ):  # fmt: skip
     env = wp.tid()
     if held[env]:
@@ -63,19 +65,24 @@ def _count(
     for j in range(first, first + joints):
         torque = drive[env, j] + gravity[env, j]
         totals.effort[env] += torque * torque * dt
+        # MuJoCo reports the drive's torque for the speed before the step, but the step already counts that the speed changes.
+        torque -= gain[j] * (after[env, j] - before[env, j])
+        totals.energy[env] += wp.abs(torque * 0.5 * (before[env, j] + after[env, j])) * dt
+    totals.touched[env] += touching[env]
     totals.tick[env] += 1
 
 
 class Metrics:
-    def __init__(self, num_envs, episodes, most, slots, physics, robot, human, near_distance, dt, period, device, extra=()):
-        """episodes: how many count per environment, at first. most: how many could. extra: names of the task's own metrics."""
+    def __init__(self, num_envs, episodes, most, slots, physics, robot, human, near_distance, dt, period, device, extra=(), collisions=None):
+        """collisions: watches for contact with obstacles, or None without any. episodes: how many count per environment, at first. most: how many could. extra: names of the task's own metrics."""
         self.names = VALUES + tuple(extra)
         self.n, self.dt, self.period, self.physics, self.device, self.near_distance = num_envs, dt, period, physics, device, near_distance
         # The body whose motion counts: the end effector, or the base of a robot without one.
         self.main = physics.body_names.index(robot.end_effector) if robot.end_effector else 0
         self.separation = human.separation_wp if human else wp.full(num_envs, NOT_VALID, dtype=float, device=device)
-        self.wp, kinds = Totals(), {name: float for name in ("now", "low", "speed", "near", "near_speed", "path", "effort", "window", "window_near")}
-        kinds |= {"tick": int, "violated": int, "last": wp.vec3}
+        self.obstacles, self.touching = collisions is not None, collisions.touching if collisions else wp.zeros(num_envs, dtype=int, device=device)
+        self.wp, kinds = Totals(), {name: float for name in ("now", "low", "speed", "near", "near_speed", "path", "effort", "energy", "window", "window_near")}
+        kinds |= {"tick": int, "violated": int, "touched": int, "last": wp.vec3}
         for name, kind in kinds.items():
             setattr(self.wp, name, wp.zeros(num_envs, dtype=kind, device=device))
         self.wp.zone = wp.zeros((num_envs, slots), dtype=int, device=device)
@@ -106,7 +113,7 @@ class Metrics:
         """After every physics step, inside the recorded loop."""
         p = self.physics
         wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.main, p.solver.mjw_data.qfrc_actuator,
-                  p.applied_wp, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
+                  p.applied_wp, p.qd_all_wp, p.next_qd_wp, p.model.joint_target_kd, self.touching, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
 
     def count_step(self, clamped, filtered, no_safe):
         """After every control step."""
@@ -132,8 +139,10 @@ class Metrics:
             torch.where(t["violated"] == 0, nothing, t["speed"]),
             torch.where(t["near"] >= NOT_VALID, nothing, t["near"]),
             torch.where(t["near"] >= self.near_distance, nothing, t["near_speed"]),
+            t["touched"] * self.dt if self.obstacles else nothing,
             t["path"],
             t["effort"],
+            t["energy"],
             (self.jerk / steps).sqrt(),
             self.clamped.float(),
             self.filtered.float(),

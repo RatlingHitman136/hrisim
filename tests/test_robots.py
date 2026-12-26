@@ -1,4 +1,4 @@
-"""Robots of your own: the cart from the docs, which has a free base, and an arm with six joints."""
+"""Robots of your own: the cart from the docs, moved wheel by wheel, and an arm with six joints. Driving is in test_driving.py."""
 
 import dataclasses
 import re
@@ -14,7 +14,7 @@ from hrisim.runs import runner, viewer
 from hrisim.config import check
 from hrisim.simulator.loop import Simulation
 from hrisim.simulator.metrics import VALUES
-from hrisim.robot import FR3, Link, Robot
+from hrisim.robot import CART, FR3, Controller, Link, Robot
 
 PAGE = (Path(__file__).parent.parent / "docs/interfaces/robot.md").read_text()
 ARM = """
@@ -45,8 +45,8 @@ def cart(tmp_path_factory):
 
 def drive(cart, device, speeds=(0.0, 0.0), **sections):
     """A simulation of the cart whose wheels always turn at these speeds."""
-    cart.Fixed = type("Fixed", (cart.Controller,), {"act": lambda self, see: torch.tensor([speeds], device=device).expand(self.context.num_envs, 2).float()})
-    parts = {"robot": {"type": "my_cart:CART", "start_noise": 0}, "task": {"type": "my_cart:GoTo"}, "controller": {"type": "my_cart:Fixed"}}
+    cart.Fixed = type("Fixed", (Controller,), {"act": lambda self, see: torch.tensor([speeds], device=device).expand(self.context.num_envs, 2).float()})
+    parts = {"robot": {"type": "my_cart:CART", "start_noise": 0}, "task": {"type": "go_to"}, "controller": {"type": "my_cart:Fixed"}}
     return Simulation(make_config(**parts | sections), device)
 
 
@@ -120,6 +120,11 @@ def test_a_protective_stop_brakes_the_wheels(cart, device):
     assert (sim.zones.clearance[:, 0, 0] < 0).all() and (sim.physics.q[:, 0] < 0.8).all()
 
 
+def test_the_guide_shows_the_built_in_cart(cart):
+    """So that a change to one of them does not leave the other behind."""
+    assert dataclasses.replace(cart.CART, file=CART.file) == CART and cart.CART.file().read_text() == CART.file().read_text()
+
+
 def test_the_guide_works_as_written(cart, tmp_path, monkeypatch, capsys, device):
     """From the files in the docs to results and a recording that can be played."""
     monkeypatch.chdir(tmp_path)
@@ -136,8 +141,8 @@ def test_the_guide_works_as_written(cart, tmp_path, monkeypatch, capsys, device)
 def test_metrics_follow_the_base(cart, tmp_path, device):
     goal = {"run": {"num_envs": 8, "episodes_per_env": 1, "episode_length_s": 2}, "output": {"folder": str(tmp_path)}}
     # A curve, on which the left wheel covers less ground than the base.
-    cart.Ahead = type("Ahead", (cart.Controller,), {"act": lambda self, see: torch.tensor([[5.0, 10.0]], device=device).expand(self.context.num_envs, 2)})
-    config = make_config(robot={"type": "my_cart:CART", "start_noise": 0}, task={"type": "my_cart:GoTo"}, controller={"type": "my_cart:Ahead"}, **goal)
+    cart.Ahead = type("Ahead", (Controller,), {"act": lambda self, see: torch.tensor([[5.0, 10.0]], device=device).expand(self.context.num_envs, 2)})
+    config = make_config(robot={"type": "my_cart:CART", "start_noise": 0}, task={"type": "go_to"}, controller={"type": "my_cart:Ahead"}, **goal)
     sim = Simulation(config, device)
     sim.step()
     sim.task.place[:, 0] = 50  # never reached
@@ -154,11 +159,12 @@ def test_what_a_robot_lacks_is_said_before_the_run(cart):
         "task.type: needs a robot with an end effector, which 'my_cart:CART' does not have", "task.type: needs a robot with a fixed base, which 'my_cart:CART' does not have",
         "controller.type: needs a robot with an end effector, which 'my_cart:CART' does not have", "controller.type: needs a robot with a fixed base, which 'my_cart:CART' does not have",
     ]  # fmt: skip
-    mine = {"task": {"type": "my_cart:GoTo"}, "controller": {"type": "my_cart:Drive"}}
-    assert found(**mine) == []
-    assert "filters[0].type: needs a robot with a fixed base" in found(**mine, filters=[{"type": "cbf"}], zones={"items": [WALL]})[0]
-    assert "unknown robot 'r2d2'. Known: franka_fr3" in found(robot={"type": "r2d2"}, **mine)[0]
-    assert "is not a hrisim.robot.models.Robot" in found(robot={"type": "my_cart:Drive"}, **mine)[0]
+    mine, filtered = {"task": {"type": "go_to"}, "controller": {"type": "drive_to"}}, {"filters": [{"type": "cbf"}], "zones": {"items": [WALL]}}
+    assert found(**mine) == [] == found(**mine, **filtered)
+    cart.Wheel = type("Wheel", (Controller,), {})
+    assert "filters[0].type: needs to know how a command moves the robot" in found(**mine | {"controller": {"type": "my_cart:Wheel"}}, **filtered)[0]
+    assert "unknown robot 'r2d2'. Known: franka_fr3, cart" in found(robot={"type": "r2d2"}, **mine)[0]
+    assert "is not a hrisim.robot.models.Robot" in found(robot={"type": "my_cart:Wheel"}, **mine)[0]
     assert "--allow" in check(raw_config(robot={"type": "my_cart:CART"}, **mine), imports=False)[1][0], "the website never imports it"
 
 
@@ -189,7 +195,7 @@ def test_an_arm_on_the_cart_holds_itself_up_but_not_the_cart(cart, device):
         max_torque=pair(20.0, 40.0), motor_inertia=pair(0.02, 0.05), velocity_gain=pair(10.0, 20.0), home=(0, 0, 0.8, 0.6), end_effector="lower", links=cart.CART.links + links,
     )  # fmt: skip
     cart.HOLDS, cart.SINKS = dataclasses.replace(mobile, compensated=("shoulder", "elbow")), mobile
-    cart.Wheels = type("Wheels", (cart.Controller,), {"act": lambda self, see: torch.tensor([[5.0, 5.0, 0.0, 0.0]], device=device).expand(self.context.num_envs, 4)})
+    cart.Wheels = type("Wheels", (Controller,), {"act": lambda self, see: torch.tensor([[5.0, 5.0, 0.0, 0.0]], device=device).expand(self.context.num_envs, 4)})
     moved = {}
     for name in ("HOLDS", "SINKS"):
         sim = drive(cart, device, robot={"type": f"my_cart:{name}", "start_noise": 0}, controller={"type": "my_cart:Wheels"}, run={"episode_length_s": 100})

@@ -185,6 +185,7 @@ function* fileLinks() {
 function showSummary(summary) {
   const m = summary.metrics, items = [["Success", percent(m.success_rate.value), range(m.success_rate)]]
   if (Object.keys(summary.zones).length) items.push(["Violations", percent(m.violation_rate.value), range(m.violation_rate)])
+  if (m.collision_rate && m.collision_rate.value !== null) items.push(["Collisions", percent(m.collision_rate.value), range(m.collision_rate)])
   if (m.time_to_goal_s.value !== null) items.push(["Time to goal", m.time_to_goal_s.value.toFixed(2) + " s"])
   items.push(["Episodes", count(summary.episodes.total), summary.episodes.planned > summary.episodes.total ? `of ${count(summary.episodes.planned)} planned` : ""])
   items.push(["Speed", summary.speed.times_real_time.toFixed(1) + "×", "times real time"])
@@ -209,6 +210,7 @@ function showProgress(m) {
   const zoned = m.violation_rate.value !== null
   showNumbers($("numbers"), [
     ["Success", percent(m.success_rate.value), range(m.success_rate)], ["Violations", zoned ? percent(m.violation_rate.value) : "–", range(m.violation_rate)],
+    ...(m.collision_rate.value !== null ? [["Collisions", percent(m.collision_rate.value), range(m.collision_rate)]] : []),
     ["Episodes", count(m.episodes_done), `of ${count(m.episodes_total)}`], ["Speed", m.times_real_time.toFixed(1) + "×", "times real time"],
     ["Simulated", m.simulated_s.toFixed(0) + " s", ""],
   ])

@@ -55,7 +55,7 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
         simulation = Simulation(config, device)
         changes = checkpoint.restore(folder, simulation, saved) if resume else []
         # Started after the simulation, which records GPU work: another thread must not use the GPU while it does.
-        viewer = Viewer(config.robot_description, config.task_class.objects(config.task_params), len(simulation.physics.body_names))
+        viewer = Viewer(config.robot_description, config.task_class.objects(config.task_params), len(simulation.physics.body_names), obstacles=config.obstacles)
         live = Live(simulation, Channel(), viewer, folder / "changes.jsonl")
         live.changes = changes
         opened += [viewer, live.channel]

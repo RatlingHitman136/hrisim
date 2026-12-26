@@ -59,7 +59,7 @@ A fixed base is left out by default because it can never move out of a zone. A b
 - **A human link,** such as `right_hand`: the zone follows it.
 - **A task object,** by name: the zone follows it. *Not available yet.*
 
-To protect the whole human, the config accepts `human` as a shortcut. It creates one capsule zone per body link, matching that link's size, so it uses eight slots. In the results they are called `person_head`, `person_right_hand` and so on.
+To protect the whole human, the config accepts `human` as a shortcut. It creates one capsule zone per body link, matching that link's size, so it uses ten slots. In the results they are called `person_head`, `person_right_hand` and so on.
 
 ### Margins that depend on speed
 

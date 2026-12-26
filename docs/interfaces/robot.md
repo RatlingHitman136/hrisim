@@ -2,14 +2,14 @@
 
 **Status: draft.** Shared conventions are in the [interfaces overview](README.md).
 
-A robot description says what one needs to know about a robot beyond its model file. One is built in, the Franka FR3, in `src/hrisim/robot/models/franka_fr3.py`. You can [add your own](#adding-your-own-robot).
+A robot description says what one needs to know about a robot beyond its model file. Two are built in, in `src/hrisim/robot/models/`: the Franka FR3, an arm, and `cart`, a small cart with two driven wheels that is not a real product. You can [add your own](#adding-your-own-robot).
 
 A robot is one of two kinds:
 
 - **With a fixed base,** such as an arm. It is bolted to the origin of its environment.
-- **With a free base,** such as anything on wheels or legs. It starts at the origin, facing along x, and has to carry its own weight.
+- **With a free base,** such as anything on wheels or legs. It starts at the origin, facing along x, unless the [config](run-config.md#robot) says otherwise, and has to carry its own weight. If its description says how it [drives](#driving), controllers can command its speed as a whole.
 
-*Not available yet:* driving and flying as commands of their own. Until then, a free robot is moved through its joints, for example its wheels.
+*Not available yet:* flying and walking.
 
 ## What it contains
 
@@ -34,18 +34,34 @@ These have a default and can be left out:
 | `start_height` | Height of a free base at the start | 0 | Not used |
 | `compensated` | The joints that the robot itself keeps from sinking under their weight, so that its controller does not have to. Many real arms do this in their firmware. A tuple of joint names, `()` for none | All with a fixed base, none with a free one | All |
 | `floor` | Height of the floor that people walk on, seen from the robot's origin | 0 | −0.75, because it stands on a table |
+| `driving` | How it follows a body velocity, see [driving](#driving) | None, only its joints can be commanded | None |
 | `end_effector` | The body whose pose counts as the end effector | None | Between the fingertips |
 | `finger_*` | The gripper's joints, travel, inertia and gains. The links of its two fingers must be called `left_finger` and `right_finger`, and the last link `payload` | No gripper | 40 mm per finger |
 
 Speed, path and jerk in the [metrics](metrics.md) are those of the end effector, or of the base if there is none.
 
-**What a robot lacks, others cannot use.** A task or controller names what it relies on in `needs`, and the config check refuses a robot without it. The built-in tasks and controllers all need an arm: a fixed base and an end effector.
+**What a robot lacks, others cannot use.** A task or controller names what it relies on in `needs`, and the config check refuses a robot without it. `reach`, `pick_and_place`, `joint_pd` and `osc` need an arm: a fixed base and an end effector. `go_to` and `drive_to` need a robot that drives.
 
 **Motor inertia matters.** Robot files often leave it out, and the FR3 file does too. Without it the light wrist joints chatter and the arm misses its goal, as the [first test](../first-test.md#what-was-learned) showed.
 
+## Driving
+
+`driving` says how a robot follows a [body velocity](controller.md#body-velocity). Each part has one number for each of the four directions: forward, sideways, up and turning.
+
+| Part | Meaning | Cart |
+| --- | --- | --- |
+| `top_speed` | In m/s, and rad/s for turning. 0 means that it cannot move that way | 1 forward, 2 turning |
+| `acceleration` | How much faster it can get per second | 1.5 forward, 6 turning |
+| `braking` | How much slower it can get per second, also in a protective stop | 3 forward, 8 turning |
+| `wheels` | One row per joint: how fast it turns, in rad/s, for a speed of 1 in each direction | From the wheels' radius and distance |
+
+From this the robot's firmware makes smooth wheel speeds, and the safety filter knows how fast the robot can stop or get away. The cart needs 17 cm to stop from 1 m/s, plus what it drives during the monitor's reaction time.
+
+A robot is refused if its wheels are too slow for its top speeds.
+
 ## Links
 
-These names are used in `zones.items[].links`.
+These are the names for the FR3; the cart has `box`, `left_wheel` and `right_wheel`. They are used in `zones.items[].links`.
 
 `base`, `link_1` to `link_7`, `hand`, `left_finger`, `right_finger`, `payload`
 
@@ -70,7 +86,7 @@ uv run python -m hrisim.robot.fit franka_fr3
 
 ## Adding your own robot
 
-This is a small cart with two driven wheels, from its model file to a run. Save the three files next to each other.
+This is a small cart with two driven wheels, from its model file to a run. It is the same as the built-in one. Save the three files next to each other.
 
 `cart.xml`, the model in MuJoCo's format:
 
@@ -96,17 +112,13 @@ This is a small cart with two driven wheels, from its model file to a run. Save 
 </mujoco>
 ```
 
-`my_cart.py`, its description, with a task and a controller that suit it:
+`my_cart.py`, its description:
 
 ```python
 import math
 from pathlib import Path
 
-import torch
-
-from hrisim.robot import Controller
-from hrisim.robot import Link, Robot
-from hrisim.scenario import Task
+from hrisim.robot import Driving, Link, Robot
 
 RADIUS, HALF_TRACK = 0.08, 0.2  # of the wheels, and half the distance between them, in meters
 WHEEL = (((0, -0.02, 0), (0, 0.02, 0), 0.081),)
@@ -125,59 +137,32 @@ CART = Robot(
     motor_inertia=(0.02, 0.02),
     velocity_gain=(10.0, 10.0),
     home=(0.0, 0.0),
+    driving=Driving(
+        top_speed=(1.0, 0.0, 0.0, 2.0),  # forward and turning. It cannot move sideways
+        acceleration=(1.5, 0.0, 0.0, 6.0),
+        braking=(3.0, 0.0, 0.0, 8.0),
+        wheels=((1 / RADIUS, 0.0, 0.0, -HALF_TRACK / RADIUS), (1 / RADIUS, 0.0, 0.0, HALF_TRACK / RADIUS)),
+    ),
     links=(
         Link("box", "box", (((-0.13, 0, 0.05), (0.13, 0, 0.05), 0.23),)),
         Link("left_wheel", "left_wheel", WHEEL),
         Link("right_wheel", "right_wheel", WHEEL),
     ),
 )
-
-
-class GoTo(Task):
-    """Drive to a random place up to 2 m away in x and y."""
-
-    def __init__(self, context, params):
-        super().__init__(context, params)
-        self.place = torch.zeros(context.num_envs, 3, device=context.device)
-        self.level = torch.tensor([[0.0, 0.0, 0.0, 1.0]], device=context.device).expand(context.num_envs, 4)
-
-    def reset(self, starting, random):
-        self.place[:, :2] = torch.where(starting[:, None], 4 * random.uniform(2) - 2, self.place[:, :2])
-
-    def goal(self):
-        return self.place, self.level
-
-    def status(self, observation):
-        there = (observation.robot.base_position - self.place)[:, :2].norm(dim=1) < 0.1
-        return there, torch.zeros_like(there)
-
-
-class Drive(Controller):
-    """Turns toward the goal and drives. It returns the speed of both wheels."""
-
-    def act(self, observation):
-        robot, away = observation.robot, observation.task.goal_position - observation.robot.base_position
-        x, y, z, w = robot.base_orientation.unbind(1)
-        heading = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
-        error = torch.atan2(away[:, 1], away[:, 0]) - heading
-        error = torch.atan2(error.sin(), error.cos())  # the short way round
-        forward = away[:, :2].norm(dim=1).clamp(max=1.0) * error.cos().clamp(min=0)
-        sideways = 3 * HALF_TRACK * error.clamp(-1, 1)
-        return torch.stack([forward - sideways, forward + sideways], 1) / RADIUS
 ```
 
-`my_cart.yaml`, a run in which a person walks by:
+`my_cart.yaml`, a run in which a person walks back and forth:
 
 ```yaml
 schema: 1
 run: {name: cart, seed: 1, num_envs: 64, episodes_per_env: 2, episode_length_s: 10}
-robot: {type: my_cart:CART}
-task: {type: my_cart:GoTo}
-controller: {type: my_cart:Drive}
-human: {type: scripted, motion: walk_in, speed: 1.0}
+robot: {type: my_cart:CART, start_heading: {min: -3.14, max: 3.14}}
+task: {type: go_to, params: {area: [-2, 2, -2, 2]}}
+controller: {type: drive_to}
+human: {type: scripted, motion: walk_across, speed: 1.0}
 zones:
   items:
-    - {name: person, attach_to: human, margin: 0.1}
+    - {name: person, attach_to: human, margin: 0.15}
 ```
 
 ```sh
@@ -185,7 +170,9 @@ uv run hrisim run my_cart.yaml
 ```
 
 - **The capsules** can be calculated instead of guessed. This prints them for every link: `uv run python -m hrisim.robot.fit my_cart:CART`.
-- **On the website** use `type: CART`, `GoTo` and `Drive`, after starting it with `hrisim serve --allow my_cart:CART --allow my_cart:GoTo --allow my_cart:Drive`.
+- **On the website** use `type: CART`, after starting it with `hrisim serve --allow my_cart:CART`.
+- **A robot with other wheels,** such as one that can move sideways, needs only another `wheels` table and top speeds.
+- **Wheel by wheel:** a controller with `mode = "joint_velocity"` can still command each wheel by itself.
 - **An arm on the cart** is one robot whose joints are the wheels and the arm's joints, in this order in the file. Name the arm's joints in `compensated`, otherwise the arm sinks. It needs a controller and a task of its own for now.
 - **An arm** needs no task or controller of its own. Describe it with `end_effector`, and `reach`, `joint_pd` and the CBF filter work with any number of joints, and `osc` with six or more.
 
@@ -193,4 +180,4 @@ uv run hrisim run my_cart.yaml
 
 | Question | Proposal |
 | --- | --- |
-| How does a robot say how it drives, walks or flies? | With a command of its own, such as a body velocity, that the simulator turns into motor commands. See the [plan](../plan/other-robots.md) |
+| How does a robot say how it walks or flies? | It follows a body velocity too. A walking policy or a flight controller in its firmware turns that into motor commands. See the [plan](../plan/other-robots.md) |

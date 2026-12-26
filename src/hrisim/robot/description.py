@@ -14,6 +14,30 @@ class Link:
 
 
 @dataclass(frozen=True)
+class Driving:
+    """How a robot follows a body velocity: forward, sideways, up (m/s) and turning (rad/s), as seen from the robot.
+
+    Every tuple has one number for each of these four. A top speed of 0 means that it cannot move that way.
+    """
+
+    top_speed: tuple
+    acceleration: tuple  # how much faster it can get per second
+    braking: tuple  # how much slower it can get per second, also in a protective stop
+    wheels: tuple  # for each joint, how fast it turns for a speed of 1 in each of the four directions
+
+    def __post_init__(self):
+        if any(len(row) != 4 for row in (self.top_speed, self.acceleration, self.braking, *self.wheels)):
+            raise ValueError("driving: needs four numbers each, for forward, sideways, up and turning")
+        if any(top > 0 and min(rates) <= 0 for top, *rates in zip(self.top_speed, self.acceleration, self.braking)):
+            raise ValueError("driving: every direction with a top speed needs an acceleration and braking above 0")
+
+    @property
+    def change_time(self):
+        """Seconds between standing still and top speed, for starting or for stopping, whichever takes longer."""
+        return max(top / rate for rates in (self.acceleration, self.braking) for top, rate in zip(self.top_speed, rates) if top)
+
+
+@dataclass(frozen=True)
 class Robot:
     """What one needs to know about a robot beyond its model file. See docs/interfaces/robot.md."""
 
@@ -33,6 +57,7 @@ class Robot:
     start_height: float = 0.0  # of a free base, in meters
     compensated: tuple | None = None  # joints that hold up their own weight. None: all with a fixed base, otherwise none
     floor: float = 0.0  # height of the floor that people walk on
+    driving: Driving | None = None  # for robots that follow a body velocity
     end_effector: str | None = None
     finger_joints: tuple = ()  # the gripper, if there is one
     finger_travel: float = 0.0
@@ -50,4 +75,4 @@ class Robot:
     @property
     def parts(self):
         """What tasks and controllers can ask for in `needs`."""
-        return {name for name in ("fixed_base", "end_effector") if getattr(self, name)} | ({"gripper"} if self.finger_joints else set())
+        return {name for name in ("fixed_base", "end_effector", "driving") if getattr(self, name)} | ({"gripper"} if self.finger_joints else set())

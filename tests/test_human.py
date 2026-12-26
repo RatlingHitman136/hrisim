@@ -49,7 +49,8 @@ def test_walking_in_ends_at_the_target(device):
     _, position, _, velocity, _ = path({"motion": "walk_in", "speed": 1.0, "position": [2.5, 0.5, -0.75], "target": [0.8, 0.0, 0]}, device, 3)
     torso = HUMAN_LINKS.index("torso")
     assert np.allclose(position[0, torso, :2], [2.5, 0.5]) and np.allclose(position[-1, torso, :2], [0.8, 0.0], atol=1e-4)
-    assert np.allclose(np.linalg.norm(velocity[100:800, :], axis=2), 1.0, atol=0.01), "the whole body moves at walking speed"
+    legs = HUMAN_LINKS.index("left_leg")  # they swing, and come last
+    assert np.allclose(np.linalg.norm(velocity[100:800, :legs], axis=2), 1.0, atol=0.01), "the body moves at walking speed"
 
 
 def test_bones_keep_their_length_and_scale_with_height(device):
@@ -85,7 +86,7 @@ def test_separation_matches_a_slow_exact_version(device):
                 pose = robot[env, sim.physics.body_names.index(link.body)]
                 for a, b, r in link.capsules:
                     p = rotate(pose[3:][None], np.array(a) * (1 - t) + np.array(b) * t) + pose[:3]
-                    for i in range(8):
+                    for i in range(len(HUMAN_LINKS)):
                         q = body[env, i] + rotate(turn[env, i][None], np.array([[0, 0, 1.0]]) * (t - 0.5) * length[env, i])
                         low = min(low, np.linalg.norm(p[:, None] - q[None], axis=2).min() - r - radius[env, i])
             assert abs(low - sim.human.separation[env].item()) < 1e-3
@@ -133,7 +134,7 @@ def test_clearance_reacts_to_the_robot_even_when_the_human_was_not_seen_again(de
     for _ in range(3):
         sim.step()
     zones = sim.controller.seen.zones
-    assert torch.allclose(zones.clearance, sim.zones.seen) and zones.valid[:, 1:11, :8].all()
+    assert torch.allclose(zones.clearance, sim.zones.seen) and zones.valid[:, 1:11, : len(HUMAN_LINKS)].all()
     sim.physics.q[:, 0] += 0.3
     sim.ended[:] = False
     import newton
@@ -149,9 +150,9 @@ def test_zone_velocity_at_a_point_on_the_moving_arm(device):
     for _ in range(45):
         sim.step()
     zones, body = sim.controller.seen.zones, sim.controller.seen.human
-    arm = zones.zone_point[:, 5, :8] - body.link_position
+    arm = zones.zone_point[:, 5, : len(HUMAN_LINKS)] - body.link_position
     expected = body.link_linear_velocity + torch.linalg.cross(body.link_angular_velocity, arm)
-    assert torch.allclose(zones.zone_point_velocity[:, 5, :8], expected, atol=1e-5) and expected.norm(dim=-1).max() > 0.3
+    assert torch.allclose(zones.zone_point_velocity[:, 5, : len(HUMAN_LINKS)], expected, atol=1e-5) and expected.norm(dim=-1).max() > 0.3
 
 
 def test_the_human_does_not_change_the_robot(device):

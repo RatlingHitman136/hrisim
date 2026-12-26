@@ -26,5 +26,5 @@ def test_one_robot_sees_its_own_row_of_everything(device):
     links, slots = sim.zones.shape[1:]
     assert seen["clearance"].shape == (links, slots) and seen["direction"].shape == (links, slots, 3)
     assert seen["plane"].shape == (len(seen["link"]), slots, 3) and len(seen["link"]) > links
-    assert seen["head"].shape == (8, 3) and seen["jacobian"].shape == (6, 7) and seen["torque"].shape == (7,)
+    assert seen["head"].shape == (10, 3) and seen["jacobian"].shape == (6, 7) and seen["torque"].shape == (7,)
     assert seen["opening"].shape == seen["time"].shape == () and seen["source"] == "ground truth"

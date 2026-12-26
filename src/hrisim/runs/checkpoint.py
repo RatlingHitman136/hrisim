@@ -38,7 +38,7 @@ def load(folder, config):
     except FileNotFoundError:
         raise CannotResume(f"{folder} has no checkpoint. It is finished, or ended before the first one") from None
     if str(saved["settings"]) != settings(config):
-        raise CannotResume("the config was changed since the run was started, so its parts would not fit together")
+        raise CannotResume("the config was changed since the run was started, or the program was, so its parts would not fit together")
     return saved
 
 

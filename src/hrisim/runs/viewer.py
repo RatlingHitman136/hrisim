@@ -61,18 +61,22 @@ class Frames:
 class Viewer:
     """Draws frames of one environment. Give it frames with `show`; it draws the newest one about 20 times per second."""
 
-    def __init__(self, robot, objects, robot_bodies, port=None):
-        """robot: its description. robot_bodies: how many bodies of a frame belong to it. The human's follow, then the objects."""
+    def __init__(self, robot, objects, robot_bodies, port=None, obstacles=()):
+        """robot: its description. obstacles: from the config. robot_bodies: how many bodies of a frame belong to it. The human's follow, then the objects."""
         # The human is drawn as plain capsules, so the copy needs only the robot and the objects. It never moves by
         # itself, so the physics rate does not matter.
-        self.model, _ = build_scene(robot, 1, 0.002, "cpu", None, objects)
+        self.model, _ = build_scene(robot, 1, 0.002, "cpu", None, objects, obstacles=obstacles)
         self.state = self.model.state()
         self.robot_bodies = robot_bodies
         self.port = port or free_port()
         self.viewer = newton.viewer.ViewerViser(host="127.0.0.1", port=self.port, verbose=False)
         self.viewer.picking_enabled = False  # pulling on bodies with the mouse would change nothing, which would confuse
         self.viewer.set_model(self.model)
-        self.viewer.set_camera(wp.vec3(1.9, -1.7, 1.3), pitch=-22.0, yaw=135.0)
+        self.moves = not robot.fixed_base  # then it is always drawn in the middle, see `draw`
+        if self.moves:  # set_camera cannot say what the mouse turns the view around
+            self.viewer._set_camera_request(*np.array([[2.0, -2.2, 1.9], [0, 0, 0.3], [0, 0, 1]]))  # from where, at what, up
+        else:
+            self.viewer.set_camera(wp.vec3(1.9, -1.7, 1.3), pitch=-22.0, yaw=135.0)
         self.viewer.server.gui.configure_theme(show_logo=False, show_share_button=False)
         self.viewer.server.gui.main_panel.minimize()  # its buttons are for Newton's own examples, and it hides half of a small view
         self.frame, self.drawn, self.closed = None, None, False
@@ -104,9 +108,15 @@ class Viewer:
     def draw(self, frame):
         q, r, people = frame["body_q"], self.robot_bodies, len(frame["radius"])
         self.state.body_q.assign(np.concatenate([q[:r], q[r + people :]]).astype(np.float32))
+        # A robot that moves around stays in the middle, and everything else is shifted instead. Moving the camera would
+        # undo most of what somebody does with the mouse at that moment.
+        shift = np.zeros(7, dtype=np.float32)
+        if self.moves:
+            shift[:2] = -q[0][:2]
+            self.viewer.set_layer_transform(self.viewer.layer.layer_id, shift[:3].tolist())
         self.viewer.begin_frame(frame["time"])
         self.viewer.log_state(self.state)
-        one = lambda pose: wp.array([pose], dtype=wp.transform, device="cpu")
+        one = lambda pose: wp.array([pose + shift], dtype=wp.transform, device="cpu")
         paint = lambda rgb: wp.array([rgb], dtype=wp.vec3, device="cpu")
         see_through = lambda value: wp.array([value], dtype=float, device="cpu")
         for i in range(people):
@@ -166,22 +176,24 @@ class Recorder:
         # With the robot's name and the objects in it, playing it back needs neither the config nor your own classes.
         config = self.frames.sim.config
         objects = json.dumps([asdict(o) for o in config.task_class.objects(config.task_params)])
+        obstacles = json.dumps([o.model_dump(mode="json") for o in config.obstacles])
         with replacing(path, "wb") as file:
-            np.savez_compressed(file, frames=rows, robot=config.robot.type, objects=objects, **layout)
+            np.savez_compressed(file, frames=rows, robot=config.robot.type, objects=objects, obstacles=obstacles, **layout)
 
 
 def replay(folder, port=None, speed=1.0):
     """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer."""
     from types import SimpleNamespace
 
-    from hrisim.config import find_class
+    from hrisim.config import Obstacle, find_class
     from hrisim.scenario.tasks import Object
 
     data = np.load(folder / "replay.npz")
     frames = Frames.__new__(Frames)
     frames.bodies, frames.people, frames.slots = int(data["bodies"]), int(data["people"]), int(data["slots"])
     objects = [Object(**o) for o in json.loads(str(data["objects"]))]
-    shown = Viewer(find_class("robot", str(data["robot"])), objects, int(data["robot_bodies"]), port)
+    obstacles = [Obstacle(**o) for o in json.loads(str(data["obstacles"]))] if "obstacles" in data else []  # older recordings have none
+    shown = Viewer(find_class("robot", str(data["robot"])), objects, int(data["robot_bodies"]), port, obstacles)
     rows = data["frames"]
 
     def play():

@@ -1,6 +1,7 @@
 """Speed and GPU memory for different numbers of environments. Run: uv run python benchmarks/speed.py
 
-Every zone slot is in use. With --safety, half of them protect a person and the safety filter runs.
+Every zone slot is in use. With --safety, most of them protect a person and the safety filter runs. With --cart it is
+examples/cart_filter.yaml: carts with an obstacle, a person and the filter.
 Close other programs that use the GPU first.
 """
 
@@ -8,26 +9,31 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
-def measure(envs, safety=False):
-    """In a process of its own, so that memory starts clean."""
+def measure(envs, kind=""):
+    """In a process of its own, so that memory starts clean. kind: "", "--safety" or "--cart"."""
     import torch
     import warp as wp
+    import yaml
 
     wp.config.log_level = wp.LOG_WARNING
     from hrisim.config import check
     from hrisim.simulator.loop import Simulation
 
+    safety, run = kind == "--safety", {"name": "speed", "seed": 1, "num_envs": envs, "episodes_per_env": 50, "episode_length_s": 10}
     wall = {"shape": {"type": "box", "size": [0.3, 0.3, 0.4]}}
-    walls = [{"name": f"wall-{i}", "position": [0.6, 0.6, 0.2 + i], **wall} for i in range(8 if safety else 16)]
+    walls = [{"name": f"wall-{i}", "position": [0.6, 0.6, 0.2 + i], **wall} for i in range(6 if safety else 16)]
     extra = {"human": {"type": "scripted", "motion": "reach", "speed": 0.8}, "filters": [{"type": "cbf"}]} if safety else {}
-    config, problems = check({
+    raw = {
         "schema": 1,
-        "run": {"name": "speed", "seed": 1, "num_envs": envs, "episodes_per_env": 50, "episode_length_s": 10},
         "robot": {"type": "franka_fr3", "start_noise": 0.2}, "task": {"type": "reach"}, "controller": {"type": "joint_pd"},
         "zones": {"items": walls + ([{"name": "person", "attach_to": "human", "margin": 0.05}] if safety else [])}, **extra,
-    })  # fmt: skip
+    }  # fmt: skip
+    if kind == "--cart":
+        raw = yaml.safe_load((Path(__file__).parent.parent / "examples/cart_filter.yaml").read_text())
+    config, problems = check(raw | {"run": run})
     assert not problems, problems
     free = torch.cuda.mem_get_info()[0]
     simulation = Simulation(config)
@@ -44,26 +50,26 @@ def measure(envs, safety=False):
     step = clock(simulation.step, 500)
     return {
         "envs": envs, "step_ms": step, "times_real_time": simulation.period * 1000 / step, "fast_loop_ms": clock(simulation.play, 200),
-        "kinematics_ms": clock(simulation.controller.kinematics.work, 200), "reset_ms": clock(simulation.reset, 200),
+        "kinematics_ms": clock(simulation.controller.kinematics.work, 200) if kind != "--cart" else 0.0, "reset_ms": clock(simulation.reset, 200),
         "memory_gb": (free - torch.cuda.mem_get_info()[0]) / 2**30, "stable": not bool(simulation.physics.broken.any()),
     }  # fmt: skip
 
 
-def in_own_process(envs, safety=False):
-    done = subprocess.run([sys.executable, __file__, str(envs), *(["--safety"] if safety else [])], capture_output=True, text=True)
+def in_own_process(envs, kind=""):
+    done = subprocess.run([sys.executable, __file__, str(envs), *([kind] if kind else [])], capture_output=True, text=True)
     if done.returncode:
         raise RuntimeError(done.stderr[-2000:])
     return json.loads(done.stdout.splitlines()[-1])
 
 
 if __name__ == "__main__":
-    safety = "--safety" in sys.argv
+    kind = next((k for k in ("--safety", "--cart") if k in sys.argv), "")
     sizes = [int(a) for a in sys.argv[1:] if a.isdigit()]
     if sizes:
-        print(json.dumps(measure(sizes[0], safety)))
+        print(json.dumps(measure(sizes[0], kind)))
     else:
-        print("With a human and the safety filter:" if safety else "Without a human:")
+        print({"": "Without a human:", "--safety": "With a human and the safety filter:", "--cart": "Carts with an obstacle, a human and the safety filter:"}[kind])
         print("| Environments | Control step | Times real time | Fast loop | Kinematics | Reset | Memory |\n|" + " --- |" * 7)
         for envs in (1, 256, 1024, 4096):
-            r = in_own_process(envs, safety)
+            r = in_own_process(envs, kind)
             print(f"| {envs:,} | {r['step_ms']:.1f} ms | {r['times_real_time']:.1f} | {r['fast_loop_ms']:.1f} ms | {r['kinematics_ms']:.1f} ms | {r['reset_ms']:.1f} ms | {r['memory_gb']:.1f} GB |", flush=True)

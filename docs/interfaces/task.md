@@ -9,7 +9,7 @@ A task defines what the robot should achieve: the objects in the scene, the goal
 | Part | Required | Purpose |
 | --- | --- | --- |
 | Parameters | No | Its settings, with defaults. They fill `task.params` in the config and are checked before the run |
-| `needs` | No | What the robot must have: `"end_effector"`, `"fixed_base"` or `"gripper"`. The config check refuses robots without it |
+| `needs` | No | What the robot must have: `"end_effector"`, `"fixed_base"`, `"driving"` or `"gripper"`. The config check refuses robots without it |
 | `objects` | No | Lists the objects the scene needs: name, size, mass and friction. So far every object is a box that can move |
 | `reset` | Yes | Chooses a new goal and places objects in the environments that start a new episode |
 | `goal` | Yes | Returns the final goal for the `task` group of the observation |
@@ -45,9 +45,9 @@ flowchart LR
 
 **Fair starts.** An episode that begins in an impossible state says nothing about the controller. After each reset the simulator checks that:
 
-- the robot does not start in violation of any zone,
+- the robot does not start in violation of any zone or inside an obstacle,
 - the robot and the human do not start in contact,
-- neither the goal nor a movable object is inside a keep-out zone that stands still and is always active.
+- neither the goal nor a movable object is inside an obstacle, or a keep-out zone that stands still and is always active.
 
 An environment that fails the check is reset again with a new draw at the next control step. Until then it is held still, and its episode clock and metrics do not start. After 100 failed draws, the run stops with an error that names the check that failed and the zone or range involved. The results include how many draws were rejected, because rejecting many changes the mix of conditions being tested.
 
@@ -80,6 +80,7 @@ A task is a class based on `hrisim.scenario.Task`. In `src/hrisim/scenario/tasks
 | --- | --- | --- | --- |
 | `reach` | Move the end effector to a random pose | Within a position tolerance, and an orientation tolerance if enabled, for a set time | None |
 | `pick_and_place` | Move a cube to a random place on the table | Cube within tolerance, released and at rest | Cube dropped on the way, or let go away from the goal |
+| `go_to` | Drive to a random place on the floor | Within tolerance | The robot tips over |
 | `handover_approach` | *Planned:* bring an object near a human hand and wait | To be defined | To be defined |
 
 **Reaching with a human nearby is not a separate task.** It is `reach` with a human and zones added in the config. Any task can be combined with any human motion and any zones in the same way.
@@ -109,6 +110,15 @@ Goals are made by drawing joint positions and calculating where they put the end
 | `drop_s` | Losing the cube for this long while carrying it counts as dropping it | 0.1 |
 
 The cube starts at a random place and turn. Lifting follows the cube until it is grasped, so a cube that was nudged is still found. The task adds `target_step` (0 to 6) to the `task` group, and `target_step_reached` to the results, which shows how far failed and timed-out episodes got.
+
+### Settings of `go_to`
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `area` | Where the place can be: x from, to, then y from, to, in meters | −3 to 3, −3 to 3 |
+| `tolerance` | How close the robot's base must get, in meters | 0.15 |
+
+It works with any robot that follows a [body velocity](controller.md#body-velocity). A place is never inside an obstacle or a fixed zone, but it can be so close to one that the robot does not fit. Such episodes time out.
 
 ## Writing your own task
 

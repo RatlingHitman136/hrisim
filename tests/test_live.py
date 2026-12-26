@@ -74,7 +74,7 @@ def test_a_zone_change_applies_at_the_next_control_step(tmp_path, device):
 def test_zone_changes_last_beyond_a_reset_and_impossible_ones_are_refused(tmp_path, device):
     random_wall = {**WALL, "position": [0.6, {"min": 0.3, "max": 0.4}, 0.2]}
     person = {"name": "person", "attach_to": "human"}
-    config = small(tmp_path, zones={"capacity": 9, "items": [random_wall, person]}, human={"type": "scripted", "motion": "walk_in", "speed": 1})
+    config = small(tmp_path, zones={"capacity": 11, "items": [random_wall, person]}, human={"type": "scripted", "motion": "walk_in", "speed": 1})
     sim = Simulation(config, device)
     sim.step()
     sim.zones.edit({"action": "set", "zone": "wall", "position": [0.1, 0.2, 0.3], "margin": 0.05})
@@ -83,7 +83,7 @@ def test_zone_changes_last_beyond_a_reset_and_impossible_ones_are_refused(tmp_pa
     assert torch.allclose(sim.zones.values[:, 0, 3:7], torch.tensor([0.1, 0.2, 0.3, 0.05], device=device))
     refused = {
         "moves with the human": {"action": "set", "zone": "person_head", "position": [0, 0, 0]},
-        "all 9 zone slots are used": {"action": "add", "zone": {"name": "more", "shape": {"type": "sphere", "radius": 0.1}}},
+        "all 11 zone slots are used": {"action": "add", "zone": {"name": "more", "shape": {"type": "sphere", "radius": 0.1}}},
         "no zone 'nothing'": {"action": "remove", "zone": "nothing"},
         "size must be 3 numbers": {"action": "set", "zone": "wall", "size": [1]},
         "envs must be a list": {"action": "set", "zone": "wall", "on": False, "envs": [8]},

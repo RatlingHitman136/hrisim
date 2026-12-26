@@ -67,6 +67,8 @@ def test_config_examples_are_valid():
     human = {"type": "scripted", "motion": "walk_in", "speed": 1}
     precise = yaml.safe_load(next(b for b in blocks("run-config.md", "yaml") if "target_precision" in b and "schema" not in b))
     assert check(whole)[1] == [] and check({**whole, **filters})[1] == [] and check({**whole, "run": {**whole["run"], **precise["run"]}})[1] == []
+    solid = yaml.safe_load(next(b for b in blocks("run-config.md", "yaml") if b.startswith("obstacles")))
+    assert check({**whole, **solid})[1] == [] and solid["obstacles"]
     for block in blocks("zones.md", "yaml"):
         if block.startswith("- name"):
             assert check({**whole, "human": human, "zones": {"items": yaml.safe_load(block)}})[1] == [], block

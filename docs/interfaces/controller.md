@@ -10,7 +10,7 @@ A controller turns one observation into one command for every environment. A saf
 | --- | --- | --- |
 | Command mode | Yes | Which kind of command it returns |
 | Observation groups | Yes | Which groups it needs |
-| `needs` | No | What the robot must have: `"end_effector"`, `"fixed_base"` or `"gripper"`. The config check refuses robots without it |
+| `needs` | No | What the robot must have: `"end_effector"`, `"fixed_base"`, `"driving"` or `"gripper"`. The config check refuses robots without it |
 | Parameters | No | Its settings, with defaults. They fill `controller.params` in the config and are checked before the run |
 | `act` | Yes | Takes the observation, returns the command |
 | `reset` | No | Takes one true-or-false value per environment, true for those starting a new episode, so memory such as integrators can be cleared |
@@ -43,7 +43,7 @@ Save it as `my_controller.py` next to your config file and use it with `type: my
 
 ## Command modes
 
-Joint velocity and joint torque are available, end-effector pose and joint position not yet.
+Joint velocity, joint torque and body velocity are available, end-effector pose and joint position not yet. The diagram shows those for joints; body velocity has [its own section](#body-velocity).
 
 Every command ends up as joint torques, but by a different route. Only joint torque commands bypass the safety filter.
 
@@ -75,6 +75,7 @@ flowchart LR
 | Joint velocity | N × J | The joint layer tracks the velocity | Yes |
 | End-effector pose | N × 7, position then orientation | Converted to joint velocities before any filter runs | Yes |
 | Joint torque | N × J | Applied directly, with gravity compensation added | No |
+| Body velocity | N × 4 | The robot turns it into the speeds of its wheels | Yes |
 
 A command also carries an optional gripper opening per environment, from 0 (closed) to 1 (open). To give one, return `(command, gripper)` instead of the command alone. Leaving it out keeps the last value, and every new episode starts with the gripper open. The built-in controllers pass on the task's `target_gripper`.
 
@@ -83,6 +84,21 @@ A command also carries an optional gripper opening per environment, from 0 (clos
 **Torque commands exclude gravity** for every joint that compensates it by itself, as Franka's own torque interface does. A zero torque command therefore holds the FR3 in place instead of letting it fall. For a robot that does not, the controller has to add `model.gravity_torque`, as `osc` does.
 
 **Torque commands do not limit speed.** Torques beyond `max_torque` are clamped, but nothing stops a joint from turning faster than `max_velocity`, as the real robot would. In a protective stop the monitor slows each joint with a damping torque instead of the joint drive.
+
+### Body velocity
+
+For robots that move around as a whole. `mode = "body_velocity"` returns four numbers per robot, always as seen from the robot itself:
+
+| Column | Meaning | Unit |
+| --- | --- | --- |
+| 0 | Forward | m/s |
+| 1 | Sideways, to the left | m/s |
+| 2 | Up | m/s |
+| 3 | Turning, to the left | rad/s |
+
+- **Not every robot can do all four.** The [robot description](robot.md#driving) has a top speed for each, and 0 means that it cannot move that way. The built-in cart drives forward and turns. Whatever is beyond its top speeds is clamped.
+- **Sudden changes become smooth ones.** The robot limits how fast its speed changes, and comes to a stand before it goes the other way. In the [trial](../plan/other-robots.md#step-1-the-trial), sudden changes made robots fall.
+- **In a protective stop** the robot brakes as hard as its description allows.
 
 ## Rules
 
@@ -110,11 +126,13 @@ The last two are logged, so a user can see how often a filter steps in and how o
 
 ### Built-in CBF filter
 
-- **Accepts** joint position and joint velocity. **Returns** joint velocity. End-effector poses work too, because they have already become joint velocities by then.
+- **Accepts** joint position, joint velocity and body velocity. **Returns** a body velocity if it got one, otherwise a joint velocity. End-effector poses work too, because they have already become joint velocities by then.
 - **Position commands** are first turned into the velocity that would reach the target in one control step, limited to the robot's maximum joint speeds.
 - **What it does:** picks the joint velocity closest to the requested one that keeps clearance from shrinking too fast for every valid link and zone pair: at most `approach_rate` times what is left, per second. It accounts for the zone's own motion and knows that a joint at its end stop cannot move further.
-- **When no safe velocity exists:** it commands zero velocity and reports it. Standing still is not always safe, because a moving human can still reach the robot. The safety monitor and the metrics cover that case.
+- **When no safe velocity exists,** it reports that. An arm then stands still. That is not always safe, because a moving human can still reach it. The safety monitor and the metrics cover that case.
 - **`approach_rate`** (default 5 per second) is the main setting. Low values are cautious, high values allow closer and faster motion.
+- **Robots that follow a body velocity** differ in two ways. The rate is never higher than what their acceleration and brakes can follow, 1.5 per second for the cart. And when nothing is safe, they get out of the way as well as they can, instead of standing in it. Zones that stand still come first, so a person who walks at a cart cannot drive it into one.
+- **With people,** a lower rate helps such a robot. It starts to react at a distance of walking speed divided by rate, so 1.4 m at 1 per second.
 - **`buffer`** (default 5 mm) is kept free in addition, because motors follow a command slightly late.
 
 **What you can rely on.** Zones that stand still and are always active are not violated, as long as the episode starts at least the buffer away from them. In a check during stage 2 this held in all of 22,752 episodes. It cannot hold for zones that appear around the robot, or for a person who moves toward it faster than it can get away. Where the person was last seen can also be 30 ms old, so give their zone a `margin`.
@@ -128,7 +146,7 @@ from hrisim.robot import Filter, Filtered
 
 
 class SlowNearZones(Filter):
-    """Slows the whole arm down when any link comes close to a zone."""
+    """Slows the whole robot down when any link comes close to a zone."""
 
     groups = ("zones",)
 
@@ -151,10 +169,11 @@ Torque controllers such as operational-space control cannot use this filter. Com
 | --- | --- | --- |
 | `joint_pd` | Joint velocity | The simplest working controller, and the one to pair with the CBF filter |
 | `osc` | Joint torque | Operational-space control. Shows the torque path and the `model` group |
+| `drive_to` | Body velocity | Turns to the task's target and drives straight there. It does not plan a way around anything |
 | `mppi` | Joint velocity | *Planned:* a batched predictive controller |
 | `policy` | Any | *Planned:* loads a trained policy |
 
-`joint_pd` and `osc` follow the task's end-effector and gripper target, so both can run every built-in task. `joint_pd` uses the built-in inverse kinematics to turn each new target into joint positions. It then turns the remaining position error into a velocity command, and the joint layer tracks that velocity.
+`joint_pd` and `osc` follow the task's end-effector and gripper target, so both can run every built-in task for arms. `joint_pd` uses the built-in inverse kinematics to turn each new target into joint positions. It then turns the remaining position error into a velocity command, and the joint layer tracks that velocity.
 
 `osc` wraps Newton's operational-space controller and feeds it the `model` group. It pulls the end effector toward the target like a spring and keeps the elbow near the home pose without disturbing the end effector. That needs more than six joints. With exactly six, the end effector already decides where the elbow is.
 
@@ -163,6 +182,11 @@ Torque controllers such as operational-space control cannot use this filter. Com
 | `stiffness` | How strongly the end effector is pulled toward the target, in 1/s². Damping is set so that it does not overshoot | 100 |
 | `posture_stiffness` | How strongly the joints are pulled toward the home pose, in 1/s² | 10 |
 | `reach` | The pull aims at a point at most this far ahead, in meters, which limits the speed | 0.05 |
+
+| Setting of `drive_to` | Meaning | Default |
+| --- | --- | --- |
+| `gain` | Speed per meter that is left, in 1/s | 1.5 |
+| `turn_gain` | Turning speed per radian that the robot looks the wrong way, in 1/s | 3 |
 
 ## Controllers that cannot run as a batch
 

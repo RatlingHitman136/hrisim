@@ -58,7 +58,7 @@ def test_the_monitor_brakes_a_torque_controller(device):
 def test_osc_and_the_cbf_filter_do_not_go_together():
     wall = {"name": "wall", "shape": {"type": "sphere", "radius": 0.1}}
     found = check(raw_config(controller={"type": "osc"}, filters=[{"type": "cbf"}], zones={"items": [wall]}))[1]
-    assert found == ["filters[0].type: accepts joint_velocity, but gets joint_torque"]
+    assert found == ["filters[0].type: accepts joint_velocity or body_velocity, but gets joint_torque"]
 
 
 # --- objects and the gripper -------------------------------------------------

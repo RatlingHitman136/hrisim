@@ -40,11 +40,11 @@ The code in `src/hrisim/` is split by one question: would this also exist on a r
 | `server/`, `web/` | The website |
 
 - **`robot/` never uses anything from `simulator/`.** The simulator may read the robot's description and call its firmware and kinematics, but it does not know which controllers and filters there are. A test checks this.
-- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, and it brakes. The simulator's safety system only says *that* the robot has to stop, not how.
+- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, turns a body velocity into smooth wheel speeds, and brakes. The simulator's safety system only says *that* the robot has to stop, not how.
 
 Two things stay simpler than reality:
 
-- Following a commanded joint speed is calculated inside the physics engine, because that is more stable. How strongly each joint does it comes from the robot description.
+- Following a commanded joint speed, and thus also wheel speed, is calculated inside the physics engine, because that is more stable. How strongly each joint does it comes from the robot description.
 - What the robot knows about itself, such as its mass matrix and its own weight, is exact. A real robot only has an estimate.
 
 ## How information flows
@@ -64,9 +64,10 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 | --- | --- | --- |
 | Physics | Moves the robot and objects, reports unstable environments | Solver, robot import, contact overflow flags* |
 | Drive, the robot's firmware | Passes commands to the motors, compensates gravity, brakes when the monitor says so | Joint drives, gravity torques* |
-| Human | Calculates the motion of the eight body capsules and their distance to the robot | Nothing |
+| Human | Calculates the motion of the ten body capsules and their distance to the robot | Nothing |
 | Zones | Measures clearance for every link and zone | Some distance functions |
 | Safety monitor | Detects violations, then logs, tells the robot to stop, or resets | Nothing |
+| Collisions | Finds contact between the robot and obstacles | Contacts |
 | Counters | Add up the metrics of each episode on the GPU | Nothing |
 | Reset | Draws new starts and checks that they are fair | Reset per environment |
 | Observe | Builds the observation groups that were asked for | Jacobian, mass matrix, gravity* |

@@ -51,7 +51,7 @@ def test_mistakes_about_the_human_and_filters():
     human = {"type": "scripted", "motion": "reach", "speed": 0.5}
     person = {"name": "person", "attach_to": "human"}
     assert "this run has no human" in problems(zones={"items": [person]})[0]
-    assert "counts as 8" in problems(human=human, zones={"capacity": 7, "items": [person]})[0]
+    assert "counts as 10" in problems(human=human, zones={"capacity": 7, "items": [person]})[0]
     assert "leave them and the rule out" in problems(human=human, zones={"items": [{**person, "shape": WALL["shape"]}]})[0]
     assert "shape is required" in problems(zones={"items": [{"name": "nothing"}]})[0]
     assert "unknown 'left_foot'" in problems(human=human, zones={"items": [{**WALL, "attach_to": "left_foot"}]})[0]

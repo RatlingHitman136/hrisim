@@ -56,3 +56,9 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-25 | The code is split into `robot/`, what would also exist on a real robot, and `simulator/`, what replaces reality | One can see at a glance what a real robot would run. A test keeps the first from using the second |
 | 2026-12-25 | Gravity compensation is a setting of the robot, joint by joint, not of the simulator or the controller | Many real arms do it in their firmware, others do not. A controller tested here must not add it a second time on the real robot |
 | 2026-12-25 | The safety system says that a robot has to stop, the robot decides how | An arm brakes its joints, a drone will have to hover |
+| 2026-12-26 | A moving robot is commanded by a body velocity with four parts: forward, sideways, up and turning | Wheels, drones and legs can share it, with controllers, filters and tasks |
+| 2026-12-26 | *For now,* obstacles are solid boxes that never move, separate from zones | A zone says where a robot must not be, an obstacle is what it hits. Boxes are enough for shelves and walls |
+| 2026-12-26 | *For now,* the person stays untouchable, and contact is measured as a distance of zero | A real collision would need a body that yields, and the result to look at is that it happened |
+| 2026-12-26 | When no command is safe, a driving robot gets out of the way as well as it can, an arm stands still | It had 21 instead of 58 violations with a walking person in 384 episodes. For arms nothing changes |
+| 2026-12-26 | People have legs, so a zone around them takes ten slots | Robots on the floor drove through below them |
+| 2026-12-26 | The energy of a run is the mechanical work of the motors, and braking counts too | Few small robots win energy back, and heat depends on the motor |

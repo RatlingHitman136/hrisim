@@ -94,7 +94,7 @@ In `env`, clearance and separation are the smallest since the previous message, 
 Each change applies to all environments, or only to those listed in `"envs": [0, 5]`.
 
 - `size` is `[radius]` for a sphere, `[radius, length]` for a capsule and `[x, y, z]` for a box.
-- A zone around the whole human is eight zones, addressed as `person_head`, `person_right_hand` and so on.
+- A zone around the whole human is ten zones, addressed as `person_head`, `person_right_hand` and so on.
 - A zone that follows the human or has a behavior can only change `margin` and `on`, and a behavior may overwrite them.
 - Only keep-out zones that stay in the environment can be added: no human, behavior or half space.
 - Changes are written to `changes.jsonl` with their simulated time, and the results are marked as edited.

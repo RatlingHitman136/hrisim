@@ -58,7 +58,7 @@ The goal is what success is judged on. The target is guidance: simple controller
 
 ### `model`
 
-Only robots with a fixed base have this group.
+For robots with a fixed base:
 
 | Field | Shape | Meaning |
 | --- | --- | --- |
@@ -68,6 +68,8 @@ Only robots with a fixed base have this group.
 | `mass_matrix` | N × J × J | Joint-space inertia |
 | `gravity_torque` | N × J | Torque needed to hold against gravity |
 | `coriolis_torque` | N × J | Torque from Coriolis and centrifugal effects |
+
+For robots with a free base, only while they follow a [body velocity](controller.md#body-velocity). Then there are only `link_position`, `link_orientation` and `link_jacobian`, whose last dimension is 4: from the body velocity to the velocity of each link. Directions in which the robot cannot move are 0.
 
 ### `zones`
 
@@ -126,7 +128,7 @@ The safety monitor and the metrics do not use these values. They always use the 
 
 **Robot links** come from the robot description. The last entry is always `payload`, the object currently held by the gripper. While something is held, a capsule around it is checked against zones like any other link, and the `planes` limits include it. While nothing is held, its zone pairs are marked as not valid. In the `model` group its pose and Jacobian are always those of the end effector, which carries it.
 
-**Human links** are `head`, `torso`, and left and right `upper_arm`, `lower_arm` and `hand`, for example `left_hand`. That makes eight capsules.
+**Human links** are `head`, `torso`, and left and right `upper_arm`, `lower_arm`, `hand` and `leg`, for example `left_hand`. That makes ten capsules.
 
 ## Learned policies
 

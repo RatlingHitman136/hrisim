@@ -7,7 +7,7 @@ import torch
 from hrisim.simulator.metrics import RESULTS, VALUES
 
 INVALID = RESULTS.index("invalid")
-METRICS = ("success_rate", "violation_rate", "time_to_goal_s", *VALUES[2:])  # a task can add its own
+METRICS = ("success_rate", "violation_rate", "collision_rate", "time_to_goal_s", *VALUES[2:])  # a task can add its own
 
 
 def rate(hits, total):
@@ -35,9 +35,11 @@ def measure(metrics):
     result, values, violated = metrics.result.cpu(), metrics.values.cpu(), metrics.zone.any(2).cpu()
     valid = (result >= 0) & (result != INVALID)
     good, n, success = values[valid], int(valid.sum()), result == RESULTS.index("success")
+    touched = good[:, VALUES.index("collision_s")]
     return {
         "success_rate": rate(int(success.sum()), n),
         "violation_rate": rate(int(violated[valid].sum()), n),
+        "collision_rate": rate(int((touched > 0).sum()), int((~torch.isnan(touched)).sum())),  # nothing without obstacles
         "time_to_goal_s": average(values[success][:, VALUES.index("duration_s")]),
         **{name: average(good[:, i]) for i, name in enumerate(metrics.names) if i >= 2},
     }

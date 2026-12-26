@@ -14,8 +14,8 @@ class Filtered(NamedTuple):
 class Filter:
     """Takes a command and returns a safer one, for every environment at once.
 
-    `accepts` lists the kinds of command it can handle and `returns` is the kind it gives back. `groups` works as for
-    controllers.
+    `accepts` lists the kinds of command it can handle and `returns` is the kind it gives back, or None for the one it
+    got. `groups` and `needs` work as for controllers.
     """
 
     accepts = ("joint_velocity",)

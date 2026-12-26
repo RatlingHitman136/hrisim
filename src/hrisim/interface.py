@@ -9,7 +9,8 @@
 from dataclasses import dataclass
 from typing import Any
 
-COMMANDS = ("joint_velocity", "joint_torque")  # what a controller can return
+COMMANDS = ("joint_velocity", "joint_torque", "body_velocity")  # what a controller can return
+DIRECTIONS = ("forward", "sideways", "up", "turning")  # the columns of a body velocity, as seen from the robot: m/s, and rad/s for turning
 GROUPS = ("meta", "robot", "task", "zones", "human", "model")  # what it can read, see docs/interfaces/observation.md
 
 

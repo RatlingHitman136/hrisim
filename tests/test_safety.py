@@ -8,6 +8,7 @@ from conftest import WALL, make_config
 from scipy.optimize import nnls
 
 from hrisim.robot.filters.solver import Solver, speeds
+from hrisim.simulator.observe import Dynamics
 from hrisim.simulator.loop import Simulation
 from hrisim.simulator.metrics import RESULTS, VALUES
 from hrisim.simulator.monitor import FREE, STOPPED
@@ -314,8 +315,9 @@ def test_the_model_group_describes_the_robot(device):
     sim.step()
     model, robot, forward = sim.controller.seen.model, sim.robot_view, sim.task.context.forward_kinematics
     assert model.link_jacobian.shape == (8, 12, 6, 7) and model.link_position.shape == (8, 12, 3) and model.link_orientation.shape == (8, 12, 4)
-    sim.dynamics.run_jacobian()
-    jacobian, joints = sim.dynamics.at_origins([sim.dynamics.ee])[:, 0], robot.joint_position.clone()
+    dynamics = Dynamics(sim.physics, sim.robot)
+    dynamics.run_jacobian()
+    jacobian, joints = dynamics.at_origins([dynamics.ee])[:, 0], robot.joint_position.clone()
     for j in range(7):
         step = torch.zeros(7, device=device)
         step[j] = 1e-3

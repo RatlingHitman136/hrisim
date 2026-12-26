@@ -18,7 +18,7 @@ class Task:
 
     Params = Params
     uses_orientation = False
-    needs = ()  # what the robot must have: "end_effector", "fixed_base" or "gripper"
+    needs = ()  # what the robot must have: "end_effector", "fixed_base", "driving" or "gripper"
 
     @classmethod
     def objects(cls, params):

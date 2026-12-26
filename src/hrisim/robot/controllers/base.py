@@ -11,7 +11,7 @@ class Controller:
     mode = "joint_velocity"
     groups = ()
     Params = Params
-    needs = ()  # what the robot must have: "end_effector", "fixed_base" or "gripper"
+    needs = ()  # what the robot must have: "end_effector", "fixed_base", "driving" or "gripper"
 
     def __init__(self, context, params):
         """context: num_envs, device, period (seconds between control steps), robot, and for arms inverse_kinematics."""

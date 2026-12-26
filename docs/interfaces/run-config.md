@@ -44,12 +44,13 @@ Zones attached to task objects are described here but rejected by the config che
 | --- | --- | --- |
 | `schema` | Version of the config format, currently 1 | Yes |
 | `run` | Name, seed, number of environments, how many episodes | Yes |
-| `robot` | Which arm and its starting pose | Yes |
+| `robot` | Which robot, and how and where it starts | Yes |
 | `task` | What the robot has to do | Yes |
 | `controller` | Which controller, its rate and parameters | Yes |
 | `filters` | Safety filters applied after the controller, in order | No, none by default |
 | `zones` | Restriction zones | No, none by default |
 | `human` | The simulated human | No, no human by default |
+| `obstacles` | Solid boxes that the robot can hit | No, none by default |
 | `monitor` | What happens on a violation | No, log only by default |
 | `physics` | Physics rate and solver limits | No |
 | `output` | Where results go, what is recorded, checkpoint interval | No |
@@ -93,9 +94,11 @@ run:
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `type` | A built-in name, `franka_fr3`, or [your own robot](robot.md#adding-your-own-robot) as `module:NAME` | Required |
+| `type` | A built-in name, `franka_fr3` or `cart`, or [your own robot](robot.md#adding-your-own-robot) as `module:NAME` | Required |
 | `start_joints` | Joint positions at reset | The robot's own home pose |
 | `start_noise` | Random offset added to each joint at reset | 0 |
+| `start_position` | Where a robot with a free base starts, x and y | `[0, 0]` |
+| `start_heading` | The direction it looks in, in radians. At 0 it looks along x | 0 |
 
 ### `task` and `controller`
 
@@ -127,20 +130,43 @@ filters:
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `type` | `scripted`; motion capture is planned | Required if the section is present |
-| `motion` | `reach` (reach toward a point) or `walk_in` (walk into the cell) | Required |
+| `motion` | `reach` (reach toward a point), `walk_in` (walk into the cell) or `walk_across` (walk back and forth) | Required |
 | `height` | Body height, which scales all links | 1.75 |
-| `speed` | Hand speed for `reach`, walking speed for `walk_in` | Required |
+| `speed` | Hand speed for `reach`, otherwise walking speed | Required |
 | `start_delay_s` | Wait before the motion begins | 0 |
-| `position` | Where they stand, or start walking from. Its height is the height of the floor | `[1.0, 0]` for `reach`, `[2.5, 0]` for `walk_in`, on the floor |
-| `target` | `reach`: the point that the middle of the right hand moves to. `walk_in`: where they stop, with only x and y used | `[0.45, 0, 0.4]` for `reach`, `[0.8, 0]` for `walk_in` |
+| `position` | Where they stand, or start walking from. Its height is the height of the floor | `[1.0, 0]` for `reach`, `[2.5, 0]` for `walk_in`, `[1.5, -2.5]` for `walk_across`, on the floor |
+| `target` | `reach`: the point that the middle of the right hand moves to. The others: where they stop or turn around, with only x and y used | `[0.45, 0, 0.4]` for `reach`, `[0.8, 0]` for `walk_in`, `[1.5, 2.5]` for `walk_across` |
 | `sensing_rate_hz` | How often controllers get a fresh view of the human and the zones attached to them | 25 |
 
 The height of the floor comes from the [robot description](robot.md#what-it-contains). For the FR3 it is −0.75 m, because arms like this one usually stand on a table. Robots with wheels or legs share the floor with people, at 0.
 
 - **`reach`:** the person stands still, reaches out with the right hand, waits half a second, pulls back, waits again, and repeats this. The hand speeds up and slows down smoothly, and `speed` is the highest speed on the way. If the target is too far away, the arm stretches toward it.
-- **`walk_in`:** the person walks in a straight line at a constant speed and then stays. They face the target in both motions.
+- **`walk_in`:** the person walks in a straight line at a constant speed and then stays.
+- **`walk_across`:** the person walks to the target, turns around within a second, walks back, and repeats this. They never wait or step aside for the robot.
 
-The body has no legs. It touches nothing, so it can pass through the table and the robot.
+People look at their target, and on the way back to where they came from.
+
+The legs swing while walking, but have no feet. Real shoes reach about 15 cm further forward, so give the person's zone at least that much `margin` when a robot shares the floor with them.
+
+The body touches nothing, so it can pass through the table, obstacles and the robot. Contact with the robot is measured instead: `min_separation_m` is then zero or less.
+
+### `obstacles`
+
+A list of solid boxes that stand on the ground, at height 0, and never move.
+
+```yaml
+obstacles:
+  - {name: shelf, size: [0.4, 1.5, 1.2], position: [-1, 0.5]}
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `name` | Its name | Required |
+| `size` | Along x, y and z | Required |
+| `position` | Of its middle, x and y | Required |
+| `heading` | How far it is turned, in radians | 0 |
+
+An obstacle stops the robot, a zone does not. Controllers and filters do not see obstacles. To keep a robot away from one, put a zone of the same size around it, as `examples/cart_filter.yaml` does. How long the robot touched obstacles is in the [metrics](metrics.md).
 
 ### `monitor`
 
@@ -148,7 +174,7 @@ The body has no legs. It touches nothing, so it can pass through the table and t
 | --- | --- | --- |
 | `mode` | `log`, `stop` (protective stop) or `reset` (end the episode) | `log` |
 | `reaction_time_s` | Delay between a violation and the start of braking | 0.1 |
-| `joint_deceleration` | Braking rate of each joint in stop mode, in rad/s² | Set per robot, 10 for the FR3 |
+| `joint_deceleration` | Braking rate of each joint in stop mode, in rad/s². Not for robots that follow a body velocity, which brake [as described](robot.md#driving) | Set per robot, 10 for the FR3 |
 | `near_distance` | Distance to the human below which robot speed is recorded | 0.5 |
 
 In `stop` mode the robot brakes, then stays still until no zone is violated, and then the controller resumes. If the robot has stopped inside a zone that does not move, it stays there until the episode times out.

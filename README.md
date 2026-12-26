@@ -2,7 +2,7 @@
 
 A GPU-parallel simulator for testing how robots behave around zones they must not enter, including zones that move with a human.
 
-> **Status: version 0.1, early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. You can add [your own robot](docs/interfaces/robot.md#adding-your-own-robot), with a fixed base or free to move. Built-in wheels, drones and legs [come next](docs/plan/other-robots.md). Anything may still change. `hrisim` is a working name.
+> **Status: version 0.1, early development.** Reaching and pick-and-place work with zones, a simulated human, a safety monitor and a safety filter, for 1,024 arms at once and faster than real time. A small cart drives past obstacles and people who walk by. You can add [your own robot](docs/interfaces/robot.md#adding-your-own-robot), with a fixed base or free to move. Drones and legs [come next](docs/plan/other-robots.md). Anything may still change. `hrisim` is a working name.
 
 ## Try it
 
@@ -15,6 +15,7 @@ uv run hrisim run examples/reach_zones.yaml          # the same with zones, some
 uv run hrisim run examples/reach_human.yaml          # a person reaches into the workspace
 uv run hrisim run examples/reach_human_filter.yaml   # the same with the safety filter
 uv run hrisim run examples/pick_and_place.yaml       # move a cube; pick_and_place_osc.yaml uses torque control
+uv run hrisim run examples/cart_filter.yaml          # a cart drives past a shelf and a walking person; cart.yaml is without the filter
 uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run
 uv run hrisim resume runs/<folder>                   # go on with a run that was stopped or crashed
 uv run pytest                                        # all tests, also without a GPU
@@ -26,7 +27,7 @@ The first start downloads the robot and compiles the GPU code, which takes a few
 
 ## What it is for
 
-A robot arm that shares its space with a person has to finish its task without entering certain areas: around the person, around equipment, or outside its own workspace. This tool lets you put a controller in that situation thousands of times in parallel and measure what happens.
+A robot that shares its space with a person has to finish its task without entering certain areas: around the person, around equipment, or outside its own workspace. This tool lets you put a controller in that situation thousands of times in parallel and measure what happens.
 
 You describe the robot, the task, the zones and the human in one config file, plug in a controller, and get safety and task metrics back.
 
@@ -34,7 +35,8 @@ You describe the robot, the task, the zones and the human in one config file, pl
 
 - **Many environments at once** on a single GPU, each with its own random starting conditions.
 - **Restriction zones** to stay out of or stay inside, fixed in place or attached to a moving human.
-- **A simulated human** that reaches or walks into the workspace.
+- **A simulated human** that reaches or walks into the workspace, or crosses the robot's way.
+- **Arms and carts,** and your own robots with either kind of base.
 - **One interface for controllers,** from a simple joint controller to a learned policy, with optional safety filters.
 - **Safety and task metrics,** such as violations, distance to the human, success rate and time to goal.
 - **A website** to start, stop and open runs, see all environments at a glance, and open one to watch it live with its metrics. Zones can be edited while a run is going, and finished runs can be compared in MLflow.
@@ -63,7 +65,7 @@ Each control step repeats the same loop on the GPU:
 3. Physics moves the robot and the human moves along its path.
 4. The distance from every robot link to every zone is measured, and violations are recorded.
 
-Physics comes from [Newton](https://github.com/newton-physics/newton) with the MuJoCo Warp solver. The zones, human, controller interface, metrics and tools around them are part of this project. The first supported robot is the Franka FR3.
+Physics comes from [Newton](https://github.com/newton-physics/newton) with the MuJoCo Warp solver. The zones, human, controller interface, metrics and tools around them are part of this project. The built-in robots are the Franka FR3 arm and a small cart.
 
 ## What it is not
 

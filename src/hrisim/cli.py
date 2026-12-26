@@ -18,6 +18,8 @@ def show(summary):
     print(f"Success rate    {percent(metrics['success_rate'])}")
     if summary["zones"]:
         print(f"Violation rate  {percent(metrics['violation_rate'])}")
+    if metrics["collision_rate"]["value"] is not None:
+        print(f"Collision rate  {percent(metrics['collision_rate'])}")
     if metrics["time_to_goal_s"]["value"] is not None:
         print(f"Time to goal    {metrics['time_to_goal_s']['value']:.2f} s")
     for text, name in (("Filter active ", "filtered_steps"), ("No safe speed ", "no_safe_command_steps"), ("Robot stopped ", "protective_stops")):

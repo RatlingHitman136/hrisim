@@ -18,7 +18,7 @@ class OSC(Controller):
 
     mode = "joint_torque"
     groups = ("model",)
-    needs = ("end_effector",)
+    needs = ("end_effector", "fixed_base")
 
     class Params(Params):
         stiffness: float = Field(100.0, gt=0)  # 1/s². How strongly the end effector is pulled toward the target

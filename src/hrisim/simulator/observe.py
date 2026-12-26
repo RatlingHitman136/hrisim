@@ -112,6 +112,34 @@ class Dynamics:
         return torch.cat([linear, jacobian[:, :, 3:]], dim=2)
 
 
+class DrivingModel:
+    """How the links of a driving robot move with its body velocity. All of them move along with the base."""
+
+    def __init__(self, physics, robot):
+        self._physics, names, device = physics, physics.body_names, physics.q.device
+        self._bodies = torch.tensor([names.index(link.body) for link in robot.links], device=device)
+        self._able = torch.tensor([float(top > 0) for top in robot.driving.top_speed], device=device)  # it cannot use the other directions
+
+    link_position = property(lambda self: self._physics.body_q[:, self._bodies, :3])
+    link_orientation = property(lambda self: self._physics.body_q[:, self._bodies, 3:])
+
+    @property
+    def link_jacobian(self):
+        """From forward, sideways, up and turning to the velocity of each link (N x L x 6 x 4)."""
+        x, y, z, w = self._physics.body_q[:, 0, 3:].unbind(1)
+        ahead = torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y + w * z), torch.zeros_like(x)], 1)
+        ahead = ahead / ahead.norm(dim=1, keepdim=True).clamp(min=1e-6)  # level, whatever the tilt
+        up = torch.zeros_like(ahead)
+        up[:, 2] = 1.0
+        links = self.link_position - self._physics.body_q[:, :1, :3]
+        columns = [axis[:, None].expand(links.shape) for axis in (ahead, torch.linalg.cross(up, ahead), up)]
+        columns.append(torch.linalg.cross(up[:, None].expand(links.shape), links))
+        linear = torch.stack(columns, 3)
+        angular = torch.zeros_like(linear)
+        angular[:, :, 2, 3] = 1.0
+        return torch.cat([linear, angular], 2) * self._able
+
+
 class ModelGroup:
     """The robot's motion model at this control step. See docs/interfaces/observation.md."""
 

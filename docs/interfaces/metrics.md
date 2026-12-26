@@ -21,8 +21,10 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `speed_in_violation_mps` | Highest speed of the robot during a violation. Empty if there was none |
 | `min_separation_m` | Smallest distance between the surfaces of robot and human. Zero or less means contact. Empty without a human |
 | `speed_near_human_mps` | Highest speed of the robot while the human was closer than `monitor.near_distance`. Empty if they never were |
+| `collision_s` | How long the robot touched [obstacles](run-config.md#obstacles). Empty without obstacles |
 | `path_length_m` | Distance the robot traveled |
 | `effort_n2m2s` | Squared joint torques, summed over the joints and over time |
+| `energy_j` | Mechanical work of all motors. Braking counts too, so nothing is won back. Heat in the motors is not included |
 | `rms_jerk_mps3` | Root mean square jerk of the robot. Lower is smoother |
 | `clamped_steps` | Control steps in which the command was beyond the robot's limits |
 | `filtered_steps` | Control steps in which a filter changed the command |
@@ -31,7 +33,7 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 
 Speed, path and jerk are those of the end effector, or of the base for a robot without one.
 
-Clearance, separation, speed, path and effort are measured on every physics step, jerk on every control step.
+Clearance, separation, collisions, speed, path, effort and energy are measured on every physics step, jerk on every control step.
 
 A task can add columns of its own after these, such as `target_step_reached` in `pick_and_place`. The summary averages them like the others.
 
@@ -55,6 +57,7 @@ Each metric has a `value`, the ends of its 95% confidence interval (`low`, `high
 | Metric | Based on |
 | --- | --- |
 | `success_rate`, `violation_rate` | All valid episodes |
+| `collision_rate` | All valid episodes, if there are obstacles. An episode counts if the robot touched one at any time |
 | `time_to_goal_s` | Successful episodes |
 | Every other number in `episodes.csv` under the same name, such as `min_separation_m` or `filtered_steps` | Average over all valid episodes that have the value |
 

@@ -1,6 +1,7 @@
 """Reads and checks run configs. The format is described in docs/interfaces/run-config.md."""
 
 import importlib
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ SHAPES = ("sphere", "capsule", "box", "half_space")
 LATER = "is described in the docs but not available yet"
 HUMAN_LINKS = (
     "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
+    "left_leg", "right_leg",
 )  # fmt: skip
 CLASSES = {
     "task": ("hrisim.scenario.tasks", "Task"), "controller": ("hrisim.robot.controllers", "Controller"),
@@ -22,7 +24,7 @@ CLASSES = {
 }  # fmt: skip
 
 
-PARTS = {"fixed_base": "a fixed base", "end_effector": "an end effector", "gripper": "a gripper"}
+PARTS = {"fixed_base": "a fixed base", "end_effector": "an end effector", "gripper": "a gripper", "driving": "a drive"}
 
 
 class ConfigError(Exception):
@@ -152,6 +154,8 @@ class RobotSection(Params):
     type: str
     start_joints: list[float] | None = None
     start_noise: float = Field(0, ge=0)
+    start_position: Annotated[list[Setting], Field(min_length=2, max_length=2)] | None = None  # x and y, only for a free base
+    start_heading: Setting = Range(min=0, max=0)  # radians, where 0 looks along x
 
 
 class ControllerSection(Part):
@@ -163,9 +167,18 @@ class Zones(Params):
     items: list[Zone] = []
 
 
+class Obstacle(Params):
+    """A solid box that stands on the floor. The robot can hit it. To keep it away, put a zone around it."""
+
+    name: str = Field(pattern=r"^[\w-]+$")
+    size: Annotated[list[Annotated[float, Field(gt=0)]], Field(min_length=3, max_length=3)]
+    position: Annotated[list[float], Field(min_length=2, max_length=2)]  # of its middle, x and y
+    heading: float = 0.0  # radians
+
+
 class Human(Params):
     type: Literal["scripted"]
-    motion: Literal["reach", "walk_in"]
+    motion: Literal["reach", "walk_in", "walk_across"]
     height: Length = 1.75
     speed: Length
     start_delay_s: Annotated[Setting, _at_least(0)] = 0
@@ -179,8 +192,10 @@ class Human(Params):
     def fill_in(self, info: ValidationInfo):
         """What the motion chooses when the file does not say. The height of the floor depends on the robot."""
         fixed, floor = lambda values: [Range(min=v, max=v) for v in values], (info.context or {}).get("floor", 0.0)
-        self.position = self.position or fixed((1.0, 0.0, floor) if self.motion == "reach" else (2.5, 0.0, floor))
-        self.target = self.target or fixed((0.45, 0.0, 0.4) if self.motion == "reach" else (0.8, 0.0, floor))
+        position, target = {
+            "reach": ((1.0, 0.0, floor), (0.45, 0.0, 0.4)), "walk_in": ((2.5, 0.0, floor), (0.8, 0.0, floor)), "walk_across": ((1.5, -2.5, floor), (1.5, 2.5, floor)),
+        }[self.motion]  # fmt: skip
+        self.position, self.target = self.position or fixed(position), self.target or fixed(target)
         return self
 
 
@@ -232,6 +247,8 @@ class Config:
     controller_class: type
     controller_params: Params
     human: Human | None
+    obstacles: list  # of Obstacle
+    command: str  # what reaches the robot after all filters
     filters: list  # of (class, its checked settings), in the order in which they run
     behaviors: list  # the same for each zone, or None
 
@@ -244,11 +261,21 @@ class Config:
     def episode_steps(self):
         return max(1, round(self.run.episode_length_s * self.controller.rate_hz))
 
+    @property
+    def solid(self):
+        """The obstacles as zones, to measure whether something begins inside of them."""
+        shape = lambda item: {"type": "box", "size": item.size}
+        turned = lambda item: [0, 0, math.sin(item.heading / 2), math.cos(item.heading / 2)]
+        items = [Zone(name=o.name, shape=shape(o), position=[*o.position, o.size[2] / 2], orientation=turned(o)) for o in self.obstacles]
+        return Zones(capacity=len(items), items=items)
+
     def resolved(self):
         """The whole config with every default filled in."""
         out = {"schema": 1} | {name: getattr(self, name).model_dump(mode="json") for name in SECTIONS}
         out["task"]["params"] = self.task_params.model_dump(mode="json")
         out["controller"]["params"] = self.controller_params.model_dump(mode="json")
+        if self.obstacles:
+            out["obstacles"] = [item.model_dump(mode="json") for item in self.obstacles]
         if self.human:
             out["human"] = self.human.model_dump(mode="json")
         out["filters"] = [{"type": part.type, "params": params.model_dump(mode="json")} for part, _, params in self.filters]
@@ -348,7 +375,7 @@ def check(raw, imports=True):
     if raw.get("schema") != 1:
         problems.append("schema: must be 1")
     for name in raw:
-        if name not in (*SECTIONS, "schema", "human", "filters"):
+        if name not in (*SECTIONS, "schema", "human", "filters", "obstacles"):
             problems.append(f"{name}: unknown section")
     parts = {}
     for name, model in SECTIONS.items():
@@ -368,6 +395,16 @@ def check(raw, imports=True):
     if raw.get("human") is not None:
         human, found = _validate(Human, raw["human"], "human", context={"floor": robot.floor if robot else 0.0})
         problems += found
+    obstacles = []
+    if not isinstance(raw.get("obstacles") or [], list):
+        problems.append("obstacles: must be a list")
+    else:
+        for i, entry in enumerate(raw.get("obstacles") or []):
+            item, found = _validate(Obstacle, entry, f"obstacles[{i}]")
+            problems += found
+            obstacles += [item] if item else []
+        if len({item.name for item in obstacles}) < len(obstacles):
+            problems.append("obstacles: two of them have the same name")
     if not isinstance(raw.get("filters") or [], list):
         problems.append("filters: must be a list")
     else:
@@ -381,6 +418,8 @@ def check(raw, imports=True):
                     filters.append((part, *ready))
 
     # Checks across sections run wherever the sections they need are valid, so one report lists everything.
+    if robot and robot.fixed_base and (section.start_position or (section.start_heading.min, section.start_heading.max) != (0, 0)):
+        problems.append("robot.start_position, robot.start_heading: only for robots with a free base")
     if robot and section.start_joints is not None:
         if len(section.start_joints) != len(robot.joints):
             problems.append(f"robot.start_joints: needs {len(robot.joints)} values, has {len(section.start_joints)}")
@@ -429,7 +468,7 @@ def check(raw, imports=True):
         problems += found
         if ready:
             classes[kind], settings[kind] = ready
-    readers = [(f"filters[{i}]", found) for i, (_, found, _) in enumerate(filters)]
+    mode, readers = None, [(f"filters[{i}]", found) for i, (_, found, _) in enumerate(filters)]
     if "controller" in classes:
         mode = classes["controller"].mode
         if mode not in COMMANDS:
@@ -438,7 +477,7 @@ def check(raw, imports=True):
         for where, found in readers[1:]:
             if mode not in found.accepts:
                 problems.append(f"{where}.type: accepts {' or '.join(found.accepts)}, but gets {mode}")
-            mode = found.returns
+            mode = found.returns or mode
     missing = {"zones": zones and not zones.items, "human": raw.get("human") is None}
     for where, found in readers:
         for group in found.groups:
@@ -447,15 +486,21 @@ def check(raw, imports=True):
             elif group not in GROUPS:
                 problems.append(f"{where}.type: unknown observation group '{group}'")
     for where, found in [*([("task", classes["task"])] if "task" in classes else []), *readers] if robot else []:
-        needs = [*getattr(found, "needs", ()), *(["fixed_base"] if "model" in getattr(found, "groups", ()) else [])]
-        for part in dict.fromkeys(needs):
+        needs = getattr(found, "needs", ())
+        for part in needs:
             if part not in robot.parts:
                 problems.append(f"{where}.type: needs a robot with {PARTS.get(part, part)}, which '{section.type}' does not have")
+        if "model" in getattr(found, "groups", ()) and "fixed_base" not in robot.parts | set(needs) and mode != "body_velocity":
+            problems.append(f"{where}.type: needs to know how a command moves the robot. Without a fixed base, that is known only for the command body_velocity")
+    if robot and mode == "body_velocity" and "driving" not in robot.parts:
+        problems.append(f"controller.type: commands a body velocity, which '{section.type}' cannot follow")
+    if mode == "body_velocity" and parts["monitor"] and parts["monitor"].joint_deceleration:
+        problems.append("monitor.joint_deceleration: has no effect here. A robot that follows a body velocity brakes as its description says")
     if problems:
         return None, problems
     return Config(**parts, robot_description=robot, task_class=classes["task"], task_params=settings["task"],
                   controller_class=classes["controller"], controller_params=settings["controller"], human=human, filters=filters,
-                  behaviors=behaviors), []  # fmt: skip
+                  behaviors=behaviors, obstacles=obstacles, command=mode), []  # fmt: skip
 
 
 def load(path):

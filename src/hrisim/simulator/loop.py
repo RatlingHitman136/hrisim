@@ -5,16 +5,18 @@ from types import SimpleNamespace
 import torch
 import warp as wp
 
+from hrisim.config import Range
 from hrisim.gpu import recorded
 from hrisim.interface import Observation
-from hrisim.robot.drive import Drive
+from hrisim.robot.drive import BodyDrive, JointDrive
 from hrisim.robot.kinematics import ForwardKinematics, InverseKinematics
 from hrisim.simulator import randomness, statistics
+from hrisim.simulator.collisions import Collisions
 from hrisim.simulator.grasp import Grasp, box_capsule
 from hrisim.simulator.human import FAR, Human
 from hrisim.simulator.metrics import RESULTS, Metrics
 from hrisim.simulator.monitor import Monitor
-from hrisim.simulator.observe import Dynamics, ModelGroup, ZonesGroup, robot_group
+from hrisim.simulator.observe import DrivingModel, Dynamics, ModelGroup, ZonesGroup, robot_group
 from hrisim.simulator.physics import Physics
 from hrisim.simulator.sensing import Sensing
 from hrisim.simulator.zones import Zones
@@ -36,15 +38,21 @@ class Simulation:
         self.robot = config.robot_description
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
         self.human = Human(config.human, n, self.dt, device) if config.human else None
-        objects, torque = config.task_class.objects(config.task_params), config.controller_class.mode == "joint_torque"
-        self.physics = Physics(self.robot, n, self.dt, config.physics.solver, device, self.human, objects, torque)
+        objects, torque = config.task_class.objects(config.task_params), config.command == "joint_torque"
+        self.physics = Physics(self.robot, n, self.dt, config.physics.solver, device, self.human, objects, torque, config.obstacles)
+        self.collisions = Collisions(self.physics) if config.obstacles else None
         bodies, payload = [self.physics.body_names.index(link.body) for link in self.robot.links], None
         self.grasp = Grasp(self.physics, self.robot, n, device) if objects and self.robot.finger_joints else None
         if self.grasp:  # the payload link is the object itself, and counts only while it is held
             bodies[-1], payload = self.physics.object_bodies[0], ((box_capsule(objects[0].size),), self.grasp.held_wp)
         self.zones = Zones(config.zones, config.behaviors, self.human, self.robot, bodies, n, device, payload)
+        # Obstacles are measured like zones, but only to see whether an episode can begin like this.
+        self.solid = Zones(config.solid, [None] * len(config.obstacles), None, self.robot, bodies, n, device) if config.obstacles else None
         self.monitor = Monitor(config.monitor, self.dt, n, device)
-        self.drive = Drive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque)
+        if config.command == "body_velocity":
+            self.drive = BodyDrive(self.robot, self.physics.motors, self.dt)
+        else:
+            self.drive = JointDrive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque)
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None
 
         context = dict(num_envs=n, device=self.device, period=self.period, robot=self.robot)
@@ -62,7 +70,7 @@ class Simulation:
         extra = list(self.task.extra_metrics())
         target = config.run.target_precision
         most = target.max_rounds if target else config.run.episodes_per_env
-        self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra)
+        self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra, self.collisions)
         inverse = (lambda: InverseKinematics(self.robot, n, device)) if arm else None
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
@@ -73,11 +81,16 @@ class Simulation:
         self.rejected = zeros(torch.long)
         self.draws = randomness.Draws(config.run.seed, self.episode, self.draw)
         self.start_joints = torch.tensor(config.robot.start_joints or self.robot.home, device=self.device)
-        self.lower, self.upper, self.fastest = (torch.tensor(v, device=self.device) for v in (self.robot.lower, self.robot.upper, self.robot.max_velocity))
-        self.limit = torch.tensor(self.robot.max_torque, device=self.device) if torque else self.fastest
+        self.lower, self.upper = (torch.tensor(v, device=self.device) for v in (self.robot.lower, self.robot.upper))
+        if not self.robot.fixed_base:
+            places = [*(config.robot.start_position or [Range(min=0, max=0)] * 2), config.robot.start_heading]
+            self.start_low = torch.tensor([float(s.min) for s in places], device=self.device)
+            self.start_span = torch.tensor([float(s.max) for s in places], device=self.device) - self.start_low
         self.robot_view = robot_group(self.physics, self.robot)
         self.groups = set().union(*(reader.groups for reader in (self.controller, *self.filters)))
-        self.dynamics = Dynamics(self.physics, self.robot) if "model" in self.groups else None
+        if "model" in self.groups:
+            known = (Dynamics if self.robot.fixed_base else DrivingModel)(self.physics, self.robot)
+            self.model = (lambda: ModelGroup(known)) if self.robot.fixed_base else (lambda: known)
 
         self.ticks()  # the first run allocates memory, which must not happen while recording
         self.play = recorded(self.ticks, device)
@@ -93,6 +106,8 @@ class Simulation:
             if self.human:
                 self.human.move(self.metrics.wp.tick, 1)
             self.physics.tick()
+            if self.collisions:
+                self.collisions.look()
             self.zones.move(self.metrics.held_wp, self.dt)
             self.zones.measure(self.physics.next_body_q_wp, self.metrics.wp.tick, 1, self.dt)
             if self.human:
@@ -106,6 +121,8 @@ class Simulation:
             self.human.move(self.metrics.wp.tick, 0)
             self.human.separate(self.physics.body_q_wp, self.zones.links)
         self.zones.measure(self.physics.body_q_wp, self.metrics.wp.tick, 0, self.dt)
+        if self.solid:
+            self.solid.measure(self.physics.body_q_wp, self.metrics.wp.tick, 0, self.dt)
 
     def measure_as_seen(self):
         """Clearance from where the human was last seen to where the robot is now."""
@@ -128,16 +145,19 @@ class Simulation:
     def reset(self):
         """New starts where an episode ended, and again where the last start was not fair."""
         starting = self.ended | self.metrics.held
-        noise = 2 * self.draws.stream(randomness.ROBOT).uniform(len(self.start_joints)) - 1
+        random = self.draws.stream(randomness.ROBOT)
+        noise = 2 * random.uniform(len(self.start_joints)) - 1
         joints = (self.start_joints + noise * self.config.robot.start_noise).clamp(self.lower, self.upper)
+        base = None if self.robot.fixed_base else self.start_low + random.uniform(3) * self.start_span
         if self.human:
             self.human.reset(starting, self.draws.stream(randomness.HUMAN))
         self.task.reset(starting, self.draws.stream(randomness.TASK))  # places the objects, so it comes before the physics
-        self.physics.reset(starting, joints, self.physics.object_start if len(self.physics.object_bodies) else None)
+        self.physics.reset(starting, joints, self.physics.object_start if len(self.physics.object_bodies) else None, base)
         if self.grasp:
             self.grasp.held.masked_fill_(starting, False)
         self.metrics.start(starting)
         self.monitor.start(starting)
+        self.drive.start(starting)
         self.zones.reset(starting, self.draws.stream(randomness.ZONES), self.metrics.totals["tick"] * self.dt)
         for part in (self.controller, *self.filters):
             part.reset(starting)
@@ -145,6 +165,10 @@ class Simulation:
         unfair = (self.zones.clearance < 0).any(2).any(1)
         for point in (*self.objects.position.unbind(1), self.task.goal()[0]):
             unfair |= self.zones.find_blocked(point.contiguous())
+            if self.solid:
+                unfair |= self.solid.find_blocked(point.contiguous())
+        if self.solid:
+            unfair |= (self.solid.clearance < 0).any(2).any(1)
         if self.human:
             unfair |= self.human.separation <= 0
         unfair &= starting
@@ -177,7 +201,7 @@ class Simulation:
             seen = self.sensing.seen if self.zones.follow_human else None
             groups["zones"] = ZonesGroup(self.zones, self.physics, metrics.wp.tick, self.dt, seen)
         if "model" in self.groups:
-            groups["model"] = ModelGroup(self.dynamics)
+            groups["model"] = self.model()
         if "human" in self.groups:
             seen = {name: wp.to_torch(getattr(self.sensing.seen, name)) for name in ("position", "orientation", "linear", "angular")}
             groups["human"] = SimpleNamespace(
@@ -205,11 +229,11 @@ class Simulation:
 
     def make_safe(self, command):
         """A value that is not a number ends the episode, and commands beyond the limits are clamped."""
-        if command.shape != self.physics.target_velocity.shape:
-            raise SimulationError(f"a command has shape {tuple(command.shape)}, expected {tuple(self.physics.target_velocity.shape)}")
+        if command.shape != self.drive.command.shape:
+            raise SimulationError(f"a command has shape {tuple(command.shape)}, expected {tuple(self.drive.command.shape)}")
         broken = ~torch.isfinite(command).all(1)
         command = torch.where((broken | self.metrics.held)[:, None], 0.0, command)
-        clamped = command.clamp(-self.limit, self.limit)
+        clamped = command.clamp(-self.drive.limit, self.drive.limit)
         return clamped, broken, (clamped != command).any(1)
 
     def evaluate(self, broken, clamped, filtered, no_safe):
@@ -249,6 +273,10 @@ class Simulation:
         where = f"environment {env}: no fair start in {MOST_DRAWS} random draws. "
         if (slot := int(self.zones.blocked[env])) >= 0:
             return where + f"The goal or an object lies inside the keep-out zone '{self.zones.names[slot]}'"
+        if self.solid and int(self.solid.blocked[env]) >= 0:
+            return where + f"The goal or an object lies inside the obstacle '{self.solid.names[int(self.solid.blocked[env])]}'"
+        if self.solid and float(self.solid.clearance[env].min()) < 0:
+            return where + f"The robot starts inside the obstacle '{self.solid.names[int(self.solid.clearance[env].amin(0).argmin())]}'"
         if self.human and float(self.human.separation[env]) <= 0 and float(self.human.separation[env]) < FAR:
             return where + "The robot and the human start in contact"
         link, slot = divmod(int(self.zones.clearance[env].argmin()), self.zones.shape[2])

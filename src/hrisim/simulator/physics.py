@@ -54,10 +54,17 @@ def add_objects(builder, objects):
         builder.add_shape_box(builder.add_body(label=item.name), hx=half[0], hy=half[1], hz=half[2], cfg=felt)
 
 
-def build_scene(robot, num_envs, dt, device, human=None, objects=(), torque=False):
+def add_obstacles(builder, obstacles):
+    """Solid boxes that stand on the floor and never move."""
+    for item in obstacles:
+        pose = wp.transform(wp.vec3(*item.position, item.size[2] / 2), wp.quat_from_axis_angle(wp.vec3(0.0, 0.0, 1.0), item.heading))
+        builder.add_shape_box(-1, xform=pose, hx=item.size[0] / 2, hy=item.size[1] / 2, hz=item.size[2] / 2, label=item.name)
+
+
+def build_scene(robot, num_envs, dt, device, human=None, objects=(), torque=False, obstacles=()):
     """The Newton model of `num_envs` environments, and where things are within one of them.
 
-    objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques.
+    objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques. obstacles: from the config.
     """
     env, scene = newton.ModelBuilder(), newton.ModelBuilder()
     env.rigid_gap = scene.rigid_gap = GAP
@@ -73,16 +80,17 @@ def build_scene(robot, num_envs, dt, device, human=None, objects=(), torque=Fals
     layout.first_object, layout.first_speed = env.joint_coord_count, env.joint_dof_count
     layout.object_bodies = list(range(env.body_count, env.body_count + len(objects)))
     add_objects(env, objects)
+    add_obstacles(env, obstacles)
     scene.replicate(env, num_envs)
     scene.add_ground_plane()
     return scene.finalize(device=device), layout
 
 
 class Physics:
-    def __init__(self, robot, num_envs, dt, solver, device, human=None, objects=(), torque=False):
-        """objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques."""
+    def __init__(self, robot, num_envs, dt, solver, device, human=None, objects=(), torque=False, obstacles=()):
+        """objects: what the task needs, see tasks/base.py. torque: whether the controller commands joint torques. obstacles: from the config."""
         self.n, self.dt, self.device, self.robot, self.human = num_envs, dt, device, robot, human
-        self.model, layout = build_scene(robot, num_envs, dt, device, human, objects, torque)
+        self.model, layout = build_scene(robot, num_envs, dt, device, human, objects, torque, obstacles)
         self.body_names, self.coordinates, self.dofs, self.object_bodies = layout.body_names, layout.coordinates, layout.dofs, layout.object_bodies
         first_object, first_speed = layout.first_object, layout.first_speed
         self.at, self.speeds = layout.joints  # the commanded joints, among all coordinates and speeds
@@ -116,7 +124,8 @@ class Physics:
 
         shape = (num_envs, self.model.body_count // num_envs)
         self.body_q_wp, self.next_body_q_wp = (s.body_q.reshape(shape) for s in (self.state, self.next_state))
-        self.next_body_qd_wp = self.next_state.body_qd.reshape(shape)
+        self.next_body_qd_wp, self.next_qd_wp = self.next_state.body_qd.reshape(shape), self.next_state.joint_qd.reshape((num_envs, -1))
+        self.qd_all_wp = self.state.joint_qd.reshape((num_envs, -1))
         self.applied_wp = self.control.joint_f.reshape((num_envs, -1))
         self.motors = Motors(self.qd_wp, self.gravity_wp, self.target_velocity_wp, self.applied_wp, layout.columns, self.speeds.start)
         self.base_center = wp.to_torch(self.model.body_com)[0]  # the base's center of mass, seen from its origin
@@ -164,13 +173,15 @@ class Physics:
         """How far the gripper is told to open, from 0 to 1. Always 0 without one."""
         return self.finger_target.mean(1) / self.open if self.robot.finger_joints else torch.zeros(self.n, device=self.q.device)
 
-    def reset(self, starting, joints, objects=None):
-        """joints: positions of the commanded joints (N x J). objects: position and orientation of every task object (N x K x 7), or None."""
+    def reset(self, starting, joints, objects=None, base=None):
+        """joints: positions of the commanded joints (N x J). base: where a free robot starts, x, y and heading (N x 3). objects: position and orientation of every task object (N x K x 7), or None."""
         wp.to_torch(self.world_mask)[: self.n] = starting
         wp.to_torch(self.articulation_mask).view(self.n, -1)[:] = starting[:, None]
         self.solver.reset(self.state, self.world_mask, flags=0)  # clears what the solver remembers
         q = self.start.repeat(self.n, 1)
         q[:, self.at] = joints
+        if base is not None:
+            q[:, :2], q[:, 5], q[:, 6] = base[:, :2], (base[:, 2] / 2).sin(), (base[:, 2] / 2).cos()
         self.q[:] = torch.where(starting[:, None], q, self.q)
         self.qd.masked_fill_(starting[:, None], 0.0)
         self.finger_target.masked_fill_(starting[:, None], self.open)

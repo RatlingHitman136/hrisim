@@ -1,4 +1,4 @@
-"""A simulated person made of eight capsules, and their distance to the robot. See docs/interfaces/run-config.md#human."""
+"""A simulated person made of ten capsules, and their distance to the robot. See docs/interfaces/run-config.md#human."""
 
 import torch
 import warp as wp
@@ -7,11 +7,13 @@ from hrisim.config import HUMAN_LINKS
 
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
-REACH, WALK_IN = 0, 1
+REACH, WALK_IN, WALK_ACROSS = MOTIONS = range(3)
 FAR = 1000.0
 PAUSE = 0.5  # seconds between reaching out and pulling back
-RADII = (0.05, 0.085, 0.028, 0.024, 0.025, 0.028, 0.024, 0.025)  # all body sizes are shares of the body height
+TURN = 1.0  # seconds to turn around at the end of the way
 UPPER_ARM, LOWER_ARM, HAND = 0.186, 0.146, 0.083
+LEG, LEG_RADIUS, STRIDE = 0.485, 0.045, 0.8  # shortcut: straight legs without feet, so keep a margin of 15 cm on the floor; add feet if robots have to come closer
+RADII = (0.05, 0.085, 0.028, 0.024, 0.025, 0.028, 0.024, 0.025, LEG_RADIUS, LEG_RADIUS)  # all body sizes are shares of the body height
 Ends = wp.types.matrix((2 * len(HUMAN_LINKS), 3), float)  # both ends of every capsule
 
 
@@ -73,10 +75,22 @@ def skeleton(motion: int, s: Settings, env: int, time: float) -> Ends:
     facing = wp.vec3(-1.0, 0.0, 0.0)
     if wp.length(level) > 1.0e-3:
         facing = wp.normalize(level)
-    right = wp.cross(facing, up)
     since = time - s.delay[env]
+    done, turned = float(0.0), float(0.0)  # the way walked in this direction, and the turn at its end, from 0 to 2 half turns
     if motion == WALK_IN:
-        stand = stand + wp.clamp(s.speed[env] * since, 0.0, wp.length(level)) * facing
+        done = wp.clamp(s.speed[env] * since, 0.0, wp.length(level))
+        stand = stand + done * facing
+    if motion == WALK_ACROSS and since > 0.0 and wp.length(level) > 1.0e-3:
+        # There, turn around, back, and turn around again.
+        walk = wp.length(level) / s.speed[env]
+        at = wp.mod(since, 2.0 * (walk + TURN))
+        if at >= walk + TURN:
+            at, turned = at - walk - TURN, 1.0
+        done = s.speed[env] * wp.min(at, walk)
+        stand = stand + wp.where(turned > 0.0, wp.length(level) - done, done) * facing
+        turned += wp.smoothstep(0.0, 1.0, (at - walk) / TURN)
+        facing = wp.cos(wp.pi * turned) * facing + wp.sin(wp.pi * turned) * wp.cross(up, facing)
+    right = wp.cross(facing, up)
     ends = Ends()
     spine = wp.vec4(0.905, 0.955, 0.56, 0.76)  # head and torso
     for i in range(4):
@@ -96,6 +110,14 @@ def skeleton(motion: int, s: Settings, env: int, time: float) -> Ends:
             way = shoulder + out - hand
             hand = hand + reach_share(since, wp.length(way), s.speed[env]) * way
         ends = set_arm(ends, 2 + 3 * arm, shoulder, hand, outward, h)
+        # Each leg swings so far that its foot stands still while it is below the body. At both ends of the way they come together.
+        calm = wp.clamp(4.0 * wp.min(done, wp.length(level) - done) / (STRIDE * h), 0.0, 1.0)
+        swing = calm * STRIDE / wp.tau * wp.sin(wp.tau * done / (STRIDE * h) + wp.pi * float(arm)) / LEG
+        hip = stand + (LEG + LEG_RADIUS) * h * up + 0.055 * h * outward
+        foot = hip + LEG * h * (swing * facing - wp.sqrt(1.0 - swing * swing) * up)
+        for k in range(3):
+            ends[16 + 2 * arm, k] = hip[k]
+            ends[17 + 2 * arm, k] = foot[k]
     return ends
 
 
@@ -154,7 +176,7 @@ def new_body(num_envs, device, links=len(HUMAN_LINKS)):
 class Human:
     def __init__(self, section, num_envs, dt, device):
         self.n, self.dt, self.device = num_envs, dt, device
-        self.motion = REACH if section.motion == "reach" else WALK_IN
+        self.motion = MOTIONS[("reach", "walk_in", "walk_across").index(section.motion)]
         settings = [section.height, section.speed, section.start_delay_s, *section.position, *section.target]
         self.low = torch.tensor([s.min for s in settings], device=device)
         self.span = torch.tensor([s.max for s in settings], device=device) - self.low
@@ -163,7 +185,7 @@ class Human:
         for i, name in enumerate(("height", "speed", "delay")):
             setattr(self.settings, name, wp.from_torch(self.values[:, i]))
         self.settings.position, self.settings.target = (wp.from_torch(self.values[:, i : i + 3], dtype=wp.vec3) for i in (3, 6))
-        self.shares = torch.tensor(RADII, device=device), torch.tensor([0.05, 0.20, *(UPPER_ARM, LOWER_ARM, HAND) * 2], device=device)
+        self.shares = torch.tensor(RADII, device=device), torch.tensor([0.05, 0.20, *(UPPER_ARM, LOWER_ARM, HAND) * 2, LEG, LEG], device=device)
         self.radius, self.length = (self.values[:, :1] * share for share in self.shares)
         self.body = new_body(num_envs, device)
         self.separation_wp = wp.full(num_envs, FAR, dtype=float, device=device)
