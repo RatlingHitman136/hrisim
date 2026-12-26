@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 
 @dataclass(frozen=True)
 class Link:
@@ -23,7 +25,7 @@ class Driving:
     top_speed: tuple
     acceleration: tuple  # how much faster it can get per second
     braking: tuple  # how much slower it can get per second, also in a protective stop
-    wheels: tuple  # for each joint, how fast it turns for a speed of 1 in each of the four directions
+    wheels: tuple = ()  # for each joint, how fast it turns for a speed of 1 in each of the four directions
 
     def __post_init__(self):
         if any(len(row) != 4 for row in (self.top_speed, self.acceleration, self.braking, *self.wheels)):
@@ -38,31 +40,67 @@ class Driving:
 
 
 @dataclass(frozen=True)
+class Rotors:
+    """The propellers of a robot that flies. All of them push along the up axis of its body."""
+
+    places: tuple  # x and y of each one on the body, in meters
+    twists: tuple  # how strongly each one turns the body around the up axis, in newton meters per newton. Positive is to the left
+    max_thrust: float  # of each one, in newtons
+    lag: float  # seconds that the thrust is behind what is wanted
+
+    def __post_init__(self):
+        if len(self.places) != len(self.twists):
+            raise ValueError(f"rotors: there are {len(self.places)} places, but {len(self.twists)} twists")
+        if np.linalg.matrix_rank(self.effects()) < 4:
+            raise ValueError("rotors: they cannot tilt and turn the robot in every direction. It takes four or more, not in one line, and twists both ways")
+
+    def effects(self, center=(0.0, 0.0)):
+        """What one newton from each rotor does to the body: a push up, and a twist around x, y and z (4 x R). center: of mass."""
+        x, y = np.array(self.places, dtype=float).T
+        return np.stack([np.ones(len(x)), y - center[1], center[0] - x, np.array(self.twists)])
+
+    def shares(self, center=(0.0, 0.0)):
+        """The other way round: how much of a push and of each twist every rotor has to give (R x 4)."""
+        return np.linalg.pinv(self.effects(center))
+
+
+@dataclass(frozen=True, kw_only=True)
 class Robot:
     """What one needs to know about a robot beyond its model file. See docs/interfaces/robot.md."""
 
     name: str
     file: Callable[[], Path]  # URDF, MJCF (.xml) or USD
-    joints: tuple  # those that the controller commands. They have to follow one another in the file
-    lower: tuple
-    upper: tuple
-    max_velocity: tuple
-    max_torque: tuple
-    deceleration: float
-    motor_inertia: tuple
-    velocity_gain: tuple
-    home: tuple
     links: tuple
+    joints: tuple = ()  # those that the controller commands. They have to follow one another in the file
+    lower: tuple = ()
+    upper: tuple = ()
+    max_velocity: tuple = ()
+    max_torque: tuple = ()
+    deceleration: float = 0.0
+    motor_inertia: tuple = ()
+    velocity_gain: tuple = ()
+    home: tuple = ()
     fixed_base: bool = True  # bolted down, or free to move
     start_height: float = 0.0  # of a free base, in meters
     compensated: tuple | None = None  # joints that hold up their own weight. None: all with a fixed base, otherwise none
     floor: float = 0.0  # height of the floor that people walk on
     driving: Driving | None = None  # for robots that follow a body velocity
+    rotors: Rotors | None = None  # for robots that fly
     end_effector: str | None = None
     finger_joints: tuple = ()  # the gripper, if there is one
     finger_travel: float = 0.0
     finger_inertia: float = 0.0
     finger_gains: tuple = (0.0, 0.0)
+
+    def __post_init__(self):
+        for part in ("lower", "upper", "max_velocity", "max_torque", "motor_inertia", "velocity_gain", "home"):
+            if len(getattr(self, part)) != len(self.joints):
+                raise ValueError(f"the robot '{self.name}' has {len(self.joints)} joints, but {part} has {len(getattr(self, part))} values")
+        if self.joints and self.deceleration <= 0:
+            raise ValueError(f"the robot '{self.name}' needs a deceleration above 0 to stop its joints")
+        if self.rotors and (self.fixed_base or not self.driving or self.joints):
+            # shortcut: nothing moves on a robot that flies, extend FlightDrive when one has to carry an arm
+            raise ValueError(f"the robot '{self.name}' has rotors, so it needs fixed_base=False, a `driving` and no joints")
 
     @property
     def link_names(self):

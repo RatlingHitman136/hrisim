@@ -35,3 +35,6 @@ class Motors:
     force: Any  # extra torque on every joint of the robot
     names: tuple  # the joint behind each column of `weight` and `force`
     first: int  # the column of the first commanded joint in them
+    pose: Any = None  # where the base is and how it is turned
+    motion: Any = None  # speed of its center of mass, and how fast it turns
+    thrust: Any = None  # what each rotor should push with, if there are any

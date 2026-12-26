@@ -74,7 +74,9 @@ class Viewer:
         self.viewer.set_model(self.model)
         self.moves = not robot.fixed_base  # then it is always drawn in the middle, see `draw`
         if self.moves:  # set_camera cannot say what the mouse turns the view around
-            self.viewer._set_camera_request(*np.array([[2.0, -2.2, 1.9], [0, 0, 0.3], [0, 0, 1]]))  # from where, at what, up
+            height, away = (robot.start_height, 0.75) if robot.rotors else (0.3, 1.0)  # closer to a drone, because it is small
+            at = np.array([0, 0, height])
+            self.viewer._set_camera_request(at + away * np.array([2.0, -2.2, 1.6]), at, np.array([0.0, 0, 1]))  # from where, at what, up
         else:
             self.viewer.set_camera(wp.vec3(1.9, -1.7, 1.3), pitch=-22.0, yaw=135.0)
         self.viewer.server.gui.configure_theme(show_logo=False, show_share_button=False)

@@ -1,11 +1,20 @@
 """The robot's firmware: what happens between a command and the motors, at every physics step."""
 
+import math
+
+import newton
 import torch
 import warp as wp
 
+from hrisim.robot.model import add_file
+
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
-STILL = 0.2  # rad/s. A wheel slower than this stands
+STILL = 0.2  # rad/s. A wheel slower than this stands, and so does a robot that turns more slowly
+HOVERING = 0.05  # m/s. A robot in the air that is slower than this hovers
+GRAVITY = 9.81  # m/s²
+LEAN = 0.8  # how hard a robot in the air may push sideways, as a share of its weight. It then leans by 39 degrees
+
 
 @wp.kernel
 def _run(
@@ -40,6 +49,15 @@ def _run(
     standing[env] = fastest <= slowdown
 
 
+@wp.func
+def smooth(now: float, wanted: float, faster: float, slower: float) -> float:
+    """The next speed on the way to the wanted one."""
+    most = faster
+    if wp.abs(wanted) < wp.abs(now):
+        most = slower
+    return now + wp.clamp(wanted - now, -most, most)
+
+
 @wp.kernel
 def _roll(
     command: wp.array2d(dtype=float), stopping: wp.array(dtype=int), measured: wp.array2d(dtype=float), weight: wp.array2d(dtype=float),
@@ -55,10 +73,7 @@ def _roll(
         wanted = float(command[env, k])
         if stopping[env] == 1 or wanted * now[env, k] < 0.0:  # it has to stand before it can go the other way
             wanted = 0.0
-        most = float(faster[k])
-        if wp.abs(wanted) < wp.abs(now[env, k]):
-            most = slower[k]
-        now[env, k] += wp.clamp(wanted - now[env, k], -most, most)
+        now[env, k] = smooth(now[env, k], wanted, faster[k], slower[k])
         if now[env, k] != 0.0:
             rests = False
     for j in range(target.shape[1]):
@@ -69,6 +84,51 @@ def _roll(
         if wp.abs(measured[env, j]) > STILL:
             rests = False
     standing[env] = rests
+
+
+@wp.kernel
+def _fly(
+    command: wp.array2d(dtype=float), stopping: wp.array(dtype=int), pose: wp.array(dtype=wp.transform), motion: wp.array(dtype=wp.spatial_vector),
+    faster: wp.array(dtype=float), slower: wp.array(dtype=float), dt: float, mass: float, inertia: wp.mat33, gains: wp.vec3,
+    behind: wp.vec3, shares: wp.array2d(dtype=float), most: float, now: wp.array2d(dtype=float), due: wp.array(dtype=wp.vec3),
+    standing: wp.array(dtype=bool), thrust: wp.array2d(dtype=float),
+):  # fmt: skip
+    """The flight controller. A speed needs a push, a push needs a tilt, a tilt needs a turning rate, and that needs a twist."""
+    env = wp.tid()
+    q, up = wp.transform_get_rotation(pose[env]), wp.vec3(0.0, 0.0, 1.0)
+    velocity, turning = wp.spatial_top(motion[env]), wp.quat_rotate_inv(q, wp.spatial_bottom(motion[env]))
+    ahead = wp.quat_rotate(q, wp.vec3(1.0, 0.0, 0.0))
+    ahead = wp.normalize(wp.vec3(ahead[0], ahead[1], 0.0))  # level, whatever the tilt
+    left = wp.cross(up, ahead)
+    # The plan is kept in the directions of the room, because a robot in the air can turn without flying a curve.
+    before = wp.vec3(now[env, 0], now[env, 1], now[env, 2])
+    parts, plan = wp.vec4(wp.dot(before, ahead), wp.dot(before, left), before[2], now[env, 3]), wp.vec4()
+    for k in range(4):
+        wanted = float(command[env, k])
+        if stopping[env] == 1:
+            wanted = 0.0
+        plan[k] = smooth(parts[k], wanted, faster[k], slower[k])
+    after = plan[0] * ahead + plan[1] * left + plan[2] * up
+    for k in range(3):
+        now[env, k] = after[k]
+        # Leaning takes time, so the robot is always a little behind. It corrects only what is not explained by that.
+        due[env][k] += (after[k] - due[env][k]) * dt / behind[k]
+    now[env, 3] = plan[3]
+    standing[env] = wp.length(velocity) < HOVERING and wp.length(turning) < STILL
+
+    push = (after - before) / dt + gains[0] * (due[env] - velocity)
+    sideways = wp.vec3(push[0], push[1], 0.0)
+    sideways *= wp.min(1.0, LEAN * GRAVITY / wp.max(wp.length(sideways), 1.0e-6))
+    push = sideways + wp.max(GRAVITY + push[2], 0.0) * up
+
+    top = wp.quat_rotate(q, up)
+    rates = wp.quat_rotate_inv(q, gains[1] * wp.cross(top, wp.normalize(push)))
+    rates[2] = now[env, 3]
+    twist = inertia * (gains[2] * (rates - turning)) + wp.cross(turning, inertia * turning)
+    lift = mass * push[2] / wp.max(top[2], 0.5)  # the height comes first, whatever the tilt is at the moment
+    for r in range(thrust.shape[1]):
+        # shortcut: a rotor at its limit just stays there, share out what is missing when drones fly close to their limits
+        thrust[env, r] = wp.clamp(shares[r, 0] * lift + shares[r, 1] * twist[0] + shares[r, 2] * twist[1] + shares[r, 3] * twist[2], 0.0, most)
 
 
 class JointDrive:
@@ -119,6 +179,39 @@ class BodyDrive:
         """stopping: per environment, whether the robot has to stop. `standing` then says whether it is at rest."""
         inputs, outputs = [self.command_wp, stopping, *self.settings], [self.now_wp, self.standing, self.motors.target, self.motors.force]
         wp.launch(_roll, self.n, inputs=inputs, outputs=outputs, device=self.device)
+
+
+class FlightDrive(BodyDrive):
+    """For body velocities of a robot that flies. In a protective stop it brakes and then hovers.
+
+    It knows its own mass and inertia from its model file, and where it is and how it moves from its sensors.
+    """
+
+    def __init__(self, robot, motors, dt):
+        super().__init__(robot, motors, dt)
+        builder, rotors, driving = newton.ModelBuilder(), robot.rotors, robot.driving
+        if len(add_file(builder, robot)) != 1:
+            raise ValueError(f"the robot '{robot.name}' has rotors, so its file must have exactly one body")
+        mass, inertia, center = builder.body_mass[0], builder.body_inertia[0], builder.body_com[0]
+        needed = mass * math.hypot(GRAVITY + driving.acceleration[2], LEAN * GRAVITY)
+        if (lift := rotors.max_thrust * len(rotors.places)) < needed:
+            raise ValueError(f"the rotors of '{robot.name}' push with {lift:.2f} N at most, but it takes {needed:.2f} N to climb while it leans")
+        # Speed, tilt and turning rate. Each loop is two or three times slower than the next, and all follow from how fast the rotors are.
+        leaning = 6 * rotors.lag  # seconds until the robot leans as wanted, so also until a change of its speed has arrived
+        gains = wp.vec3(0.5 / leaning, 1 / leaning, 3 / leaning)
+        self.due = wp.zeros(self.n, dtype=wp.vec3, device=self.device)  # the speed that it should have by now
+        limits = [numbers(rates, self.device) for rates in ([rate * dt for rate in driving.acceleration], [rate * dt for rate in driving.braking])]
+        self.settings = [motors.pose, motors.motion, *limits, dt, mass, wp.mat33(inertia), gains,
+                         wp.vec3(leaning, leaning, rotors.lag), wp.array(rotors.shares(center), dtype=float, device=self.device), rotors.max_thrust]  # fmt: skip
+
+    def start(self, starting):
+        super().start(starting)
+        wp.to_torch(self.due).masked_fill_(starting[:, None], 0.0)
+
+    def tick(self, stopping):
+        """stopping: per environment, whether the robot has to stop. `standing` then says whether it hovers."""
+        outputs = [self.now_wp, self.due, self.standing, self.motors.thrust]
+        wp.launch(_fly, self.n, inputs=[self.command_wp, stopping, *self.settings], outputs=outputs, device=self.device)
 
 
 def numbers(values, device):

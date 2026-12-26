@@ -154,7 +154,7 @@ class RobotSection(Params):
     type: str
     start_joints: list[float] | None = None
     start_noise: float = Field(0, ge=0)
-    start_position: Annotated[list[Setting], Field(min_length=2, max_length=2)] | None = None  # x and y, only for a free base
+    start_position: Annotated[list[Setting], Field(min_length=2, max_length=3)] | None = None  # x and y, only for a free base, and the height if it flies
     start_heading: Setting = Range(min=0, max=0)  # radians, where 0 looks along x
 
 
@@ -420,6 +420,8 @@ def check(raw, imports=True):
     # Checks across sections run wherever the sections they need are valid, so one report lists everything.
     if robot and robot.fixed_base and (section.start_position or (section.start_heading.min, section.start_heading.max) != (0, 0)):
         problems.append("robot.start_position, robot.start_heading: only for robots with a free base")
+    elif robot and not robot.rotors and len(section.start_position or ()) > 2:
+        problems.append("robot.start_position: only x and y, because a robot that does not fly starts on the floor")
     if robot and section.start_joints is not None:
         if len(section.start_joints) != len(robot.joints):
             problems.append(f"robot.start_joints: needs {len(robot.joints)} values, has {len(section.start_joints)}")
@@ -494,6 +496,8 @@ def check(raw, imports=True):
             problems.append(f"{where}.type: needs to know how a command moves the robot. Without a fixed base, that is known only for the command body_velocity")
     if robot and mode == "body_velocity" and "driving" not in robot.parts:
         problems.append(f"controller.type: commands a body velocity, which '{section.type}' cannot follow")
+    if robot and mode in ("joint_velocity", "joint_torque") and not robot.joints:
+        problems.append(f"controller.type: commands the joints, and '{section.type}' has none")
     if mode == "body_velocity" and parts["monitor"] and parts["monitor"].joint_deceleration:
         problems.append("monitor.joint_deceleration: has no effect here. A robot that follows a body velocity brakes as its description says")
     if problems:

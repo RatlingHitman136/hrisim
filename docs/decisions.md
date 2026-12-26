@@ -62,3 +62,6 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-26 | When no command is safe, a driving robot gets out of the way as well as it can, an arm stands still | It had 21 instead of 58 violations with a walking person in 384 episodes. For arms nothing changes |
 | 2026-12-26 | People have legs, so a zone around them takes ten slots | Robots on the floor drove through below them |
 | 2026-12-26 | The energy of a run is the mechanical work of the motors, and braking counts too | Few small robots win energy back, and heat depends on the motor |
+| 2026-12-26 | The flight controller belongs to the robot and comes with the tool. The simulator only turns the wanted thrust into a push | On a real drone it is firmware too. Its settings follow from how fast the rotors are, so your own drone needs no tuning |
+| 2026-12-26 | *For now,* a drone flies in still air, starts hovering, and carries nothing | Enough to test how it behaves around zones and people. Wind, take-off and landing can come when a test needs them |
+| 2026-12-26 | A drone's late reaction is covered by a larger `buffer` in the filter, not by a prediction | A prediction in the filter gave almost the same result and needed 25 more lines |

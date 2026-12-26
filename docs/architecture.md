@@ -33,14 +33,14 @@ The code in `src/hrisim/` is split by one question: would this also exist on a r
 | Folder | What is in it |
 | --- | --- |
 | `robot/` | **It would.** Robot descriptions, the robot's firmware (`drive.py`), kinematics, controllers and safety filters |
-| `simulator/` | **It replaces reality.** The control loop, physics, zones, people, sensors, the watching safety system, metrics |
+| `simulator/` | **It replaces reality.** The control loop, physics, what the air does with the rotors, zones, people, sensors, the watching safety system, metrics |
 | `interface.py` | What the two exchange: observations one way, commands the other, and the motors underneath |
 | `scenario/` | What is being tested: tasks, and zones that move by themselves |
 | `runs/` | Running a config, saving results, checkpoints, the live connection and the 3D view |
 | `server/`, `web/` | The website |
 
 - **`robot/` never uses anything from `simulator/`.** The simulator may read the robot's description and call its firmware and kinematics, but it does not know which controllers and filters there are. A test checks this.
-- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, turns a body velocity into smooth wheel speeds, and brakes. The simulator's safety system only says *that* the robot has to stop, not how.
+- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, turns a body velocity into smooth wheel speeds or into a thrust for each rotor, and brakes. The simulator's safety system only says *that* the robot has to stop, not how.
 
 Two things stay simpler than reality:
 

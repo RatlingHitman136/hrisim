@@ -5,7 +5,7 @@ import warp as wp
 from conftest import WALL, make_config
 
 from hrisim.simulator import zones as Z
-from hrisim.robot import FR3, Link
+from hrisim.robot import CRAZYFLIE, FR3, Link
 from hrisim.simulator.zones import Zones
 
 SHAPES = {
@@ -134,12 +134,14 @@ def test_goal_inside_a_zone_is_found(device):
     assert zones.find_blocked(points).tolist() == [False, True, True] and zones.blocked.tolist() == [-1, 1, 1]
 
 
-def test_capsules_cover_the_real_links():
+@pytest.mark.parametrize("robot", [FR3, CRAZYFLIE], ids=lambda robot: robot.name)
+def test_capsules_cover_the_real_links(robot):
     from hrisim.robot.fit import outside, sticks_out, surface_points
 
-    links = [link for link in FR3.links if link.name != "payload"]
-    surfaces = surface_points(FR3, [link.body for link in links])
+    links = [link for link in robot.links if link.name != "payload"]
+    surfaces = surface_points(robot, [link.body for link in links])
     for link in links:
         points = surfaces[link.body]
         assert np.min([outside(points, c) for c in link.capsules], axis=0).max() <= 0, f"{link.name} is not covered"
-        assert sticks_out(points, link.capsules) < (0.06 if link.name == "base" else 0.035), link.name
+        roomy = ("base", "body")  # "body" is the whole drone, which is flat inside of its ball
+        assert sticks_out(points, link.capsules) < (0.06 if link.name in roomy else 0.035), link.name

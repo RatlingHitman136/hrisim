@@ -2,14 +2,14 @@
 
 **Status: draft.** Shared conventions are in the [interfaces overview](README.md).
 
-A robot description says what one needs to know about a robot beyond its model file. Two are built in, in `src/hrisim/robot/models/`: the Franka FR3, an arm, and `cart`, a small cart with two driven wheels that is not a real product. You can [add your own](#adding-your-own-robot).
+A robot description says what one needs to know about a robot beyond its model file. Three are built in, in `src/hrisim/robot/models/`: the Franka FR3, an arm; `cart`, a small cart with two driven wheels that is not a real product; and `crazyflie_2`, a drone that weighs 27 grams. You can [add your own](#adding-your-own-robot).
 
 A robot is one of two kinds:
 
 - **With a fixed base,** such as an arm. It is bolted to the origin of its environment.
-- **With a free base,** such as anything on wheels or legs. It starts at the origin, facing along x, unless the [config](run-config.md#robot) says otherwise, and has to carry its own weight. If its description says how it [drives](#driving), controllers can command its speed as a whole.
+- **With a free base,** such as anything on wheels or legs, or in the air. It starts at the origin, facing along x, unless the [config](run-config.md#robot) says otherwise, and has to carry its own weight. If its description says how it [drives](#driving), controllers can command its speed as a whole.
 
-*Not available yet:* flying and walking.
+*Not available yet:* walking.
 
 ## What it contains
 
@@ -17,6 +17,12 @@ A robot is one of two kinds:
 | --- | --- | --- |
 | `name` | Used as `robot.type` in the config | `franka_fr3` |
 | `file` | A function that gives the model file: URDF, MuJoCo's `.xml`, or USD | Downloaded by Newton on first use |
+| `links` | The links that zones check, with their capsules | See below |
+
+A robot with motors at its joints also needs these. A drone leaves them out:
+
+| Part | Meaning | FR3 |
+| --- | --- | --- |
 | `joints` | The joints that a controller commands. Every array of joint values uses this order. They have to follow one another in the file | 7 joints |
 | `lower`, `upper` | Joint limits | From the URDF |
 | `max_velocity`, `max_torque` | Commands beyond these are clamped | From the URDF |
@@ -24,7 +30,6 @@ A robot is one of two kinds:
 | `motor_inertia` | Inertia of each motor, seen at its joint | 0.3 for joints 1 to 4, 0.11 for 5 to 7 |
 | `velocity_gain` | How strongly each joint corrects its speed | 100 for joints 1 to 4, 30 for 5 to 7 |
 | `home` | Joint positions at reset, unless the config says otherwise | Gripper pointing down |
-| `links` | The links that zones check, with their capsules | See below |
 
 These have a default and can be left out:
 
@@ -35,12 +40,13 @@ These have a default and can be left out:
 | `compensated` | The joints that the robot itself keeps from sinking under their weight, so that its controller does not have to. Many real arms do this in their firmware. A tuple of joint names, `()` for none | All with a fixed base, none with a free one | All |
 | `floor` | Height of the floor that people walk on, seen from the robot's origin | 0 | −0.75, because it stands on a table |
 | `driving` | How it follows a body velocity, see [driving](#driving) | None, only its joints can be commanded | None |
+| `rotors` | Its propellers, see [flying](#flying) | None, it does not fly | None |
 | `end_effector` | The body whose pose counts as the end effector | None | Between the fingertips |
 | `finger_*` | The gripper's joints, travel, inertia and gains. The links of its two fingers must be called `left_finger` and `right_finger`, and the last link `payload` | No gripper | 40 mm per finger |
 
 Speed, path and jerk in the [metrics](metrics.md) are those of the end effector, or of the base if there is none.
 
-**What a robot lacks, others cannot use.** A task or controller names what it relies on in `needs`, and the config check refuses a robot without it. `reach`, `pick_and_place`, `joint_pd` and `osc` need an arm: a fixed base and an end effector. `go_to` and `drive_to` need a robot that drives.
+**What a robot lacks, others cannot use.** A task or controller names what it relies on in `needs`, and the config check refuses a robot without it. `reach`, `pick_and_place`, `joint_pd` and `osc` need an arm: a fixed base and an end effector. `go_to` and `drive_to` need a robot that drives or flies.
 
 **Motor inertia matters.** Robot files often leave it out, and the FR3 file does too. Without it the light wrist joints chatter and the arm misses its goal, as the [first test](../first-test.md#what-was-learned) showed.
 
@@ -59,9 +65,29 @@ From this the robot's firmware makes smooth wheel speeds, and the safety filter 
 
 A robot is refused if its wheels are too slow for its top speeds.
 
+## Flying
+
+A drone has `driving` too, without `wheels`, and `rotors` in addition. Its model file must have exactly one body.
+
+| Part of `rotors` | Meaning | Crazyflie 2 |
+| --- | --- | --- |
+| `places` | x and y of each rotor on the body, in meters. All push along the body's up axis | Four, 3.25 cm to each side |
+| `twists` | How strongly each one turns the body to the left, in newton meters per newton. Rotors that spin the other way have a minus | 0.006, alternating |
+| `max_thrust` | Of each one, in newtons | 0.15 |
+| `lag` | Seconds that the thrust is behind what is wanted | 0.02 |
+
+- **The flight controller comes with the tool,** in the robot's firmware. It turns the wanted speed into a tilt, the tilt into a turning rate, and that into a thrust for each rotor. Its settings follow from `lag`, so there is nothing to tune.
+- **A drone follows a sideways command late,** because it has to lean first: six times the `lag`, 0.12 s for the Crazyflie. The [filter](controller.md#built-in-cbf-filter) needs a larger `buffer` for that.
+- **In a protective stop** it brakes and then hovers. The Crazyflie needs 0.7 m to stop from 2 m/s.
+- **It starts hovering** at `start_height`, or at the height in the [config](run-config.md#robot). There is no take-off or landing.
+- **The air is still.** There is no wind, no drag, and no cushion of air above the floor.
+- **How good the Crazyflie's numbers are:** mass and inertia were measured by others and come from MuJoCo Menagerie. The largest thrust, the twists and the lag are estimates, and its shapes are rough.
+
+A robot is refused if its rotors cannot turn it in every direction, or are too weak to climb while it leans.
+
 ## Links
 
-These are the names for the FR3; the cart has `box`, `left_wheel` and `right_wheel`. They are used in `zones.items[].links`.
+These are the names for the FR3. The cart has `box`, `left_wheel` and `right_wheel`, the drone only `body`. They are used in `zones.items[].links`.
 
 `base`, `link_1` to `link_7`, `hand`, `left_finger`, `right_finger`, `payload`
 
@@ -75,6 +101,8 @@ Zones do not measure the detailed mesh. Each link is covered by one or two capsu
 - **They always cover the whole link,** so no violation is missed.
 - **They stick out a little,** so a violation can be reported before the real link touches the zone. For the FR3 this is at most 33 mm on the links that move, and 55 mm on the base.
 - **A link gets a second capsule** when that makes the fit at least 7 mm tighter. For the FR3 these are the base, links 3, 5, 6 and 7, and the hand.
+
+- **The drone is one ball** of 7 cm radius, because that looks the same however it leans. The drone is flat, so above and below it the ball sticks out by almost 6 cm.
 
 A link with two capsules still counts as one link. Its clearance is the smaller of the two.
 
@@ -180,4 +208,4 @@ uv run hrisim run my_cart.yaml
 
 | Question | Proposal |
 | --- | --- |
-| How does a robot say how it walks or flies? | It follows a body velocity too. A walking policy or a flight controller in its firmware turns that into motor commands. See the [plan](../plan/other-robots.md) |
+| How does a robot say how it walks? | It follows a body velocity too. A walking policy in its firmware turns that into motor commands. See the [plan](../plan/other-robots.md) |

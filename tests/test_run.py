@@ -150,10 +150,10 @@ def test_command_line(tmp_path, capsys, device):
 
 @pytest.mark.gpu
 def test_a_thousand_environments_run_in_real_time():
-    """Arms with every zone slot in use, and carts. Close other programs that use the GPU."""
+    """Arms with every zone slot in use, carts and drones. Close other programs that use the GPU."""
     sys.path.insert(0, str(Path(__file__).parent.parent / "benchmarks"))
     from speed import in_own_process
 
-    for kind in ("", "--safety", "--cart"):
+    for kind in ("", "--safety", "--cart", "--drone"):
         result = in_own_process(1024, kind)
         assert result["times_real_time"] > 1 and result["memory_gb"] < 8 and result["stable"], result

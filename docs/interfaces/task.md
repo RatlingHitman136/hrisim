@@ -80,7 +80,7 @@ A task is a class based on `hrisim.scenario.Task`. In `src/hrisim/scenario/tasks
 | --- | --- | --- | --- |
 | `reach` | Move the end effector to a random pose | Within a position tolerance, and an orientation tolerance if enabled, for a set time | None |
 | `pick_and_place` | Move a cube to a random place on the table | Cube within tolerance, released and at rest | Cube dropped on the way, or let go away from the goal |
-| `go_to` | Drive to a random place on the floor | Within tolerance | The robot tips over |
+| `go_to` | Drive or fly to a random place | Within tolerance | The robot tips over or falls to the floor |
 | `handover_approach` | *Planned:* bring an object near a human hand and wait | To be defined | To be defined |
 
 **Reaching with a human nearby is not a separate task.** It is `reach` with a human and zones added in the config. Any task can be combined with any human motion and any zones in the same way.
@@ -116,7 +116,8 @@ The cube starts at a random place and turn. Lifting follows the cube until it is
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | `area` | Where the place can be: x from, to, then y from, to, in meters | −3 to 3, −3 to 3 |
-| `tolerance` | How close the robot's base must get, in meters | 0.15 |
+| `height` | How high the place can be: from, to, in meters. Only for robots that fly | 0.5 to 1.5 |
+| `tolerance` | How close the robot's base must get, in meters. For robots that fly, the height counts too | 0.15 |
 
 It works with any robot that follows a [body velocity](controller.md#body-velocity). A place is never inside an obstacle or a fixed zone, but it can be so close to one that the robot does not fit. Such episodes time out.
 

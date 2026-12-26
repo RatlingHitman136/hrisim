@@ -10,6 +10,7 @@ import warp as wp
 from hrisim.interface import Motors
 from hrisim.robot.model import add_robot, joint_columns, places
 from hrisim.simulator.human import Body
+from hrisim.simulator.rotors import Rotors
 
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
@@ -127,7 +128,10 @@ class Physics:
         self.next_body_qd_wp, self.next_qd_wp = self.next_state.body_qd.reshape(shape), self.next_state.joint_qd.reshape((num_envs, -1))
         self.qd_all_wp = self.state.joint_qd.reshape((num_envs, -1))
         self.applied_wp = self.control.joint_f.reshape((num_envs, -1))
-        self.motors = Motors(self.qd_wp, self.gravity_wp, self.target_velocity_wp, self.applied_wp, layout.columns, self.speeds.start)
+        self.rotors = Rotors(self, robot) if robot.rotors else None
+        base = self.body_q_wp[:, 0], self.state.body_qd.reshape(shape)[:, 0]
+        self.motors = Motors(self.qd_wp, self.gravity_wp, self.target_velocity_wp, self.applied_wp, layout.columns, self.speeds.start,
+                             *base, self.rotors.wanted if self.rotors else None)  # fmt: skip
         self.base_center = wp.to_torch(self.model.body_com)[0]  # the base's center of mass, seen from its origin
         self.start = self.q[:1].clone()  # how a robot begins, except for its commanded joints
         self.start[:, self.fingers] = self.open
@@ -157,6 +161,8 @@ class Physics:
     def tick(self):
         """One physics step, from `state` to `next_state`."""
         self.state.clear_forces()
+        if self.rotors:
+            self.rotors.push()
         if self.human:
             width = self.model.joint_coord_count // self.n
             wp.launch(_place_human, self.human.body.position.shape, inputs=[self.human.body, self.coordinates, width], outputs=[self.state.joint_q], device=self.device)
@@ -174,14 +180,14 @@ class Physics:
         return self.finger_target.mean(1) / self.open if self.robot.finger_joints else torch.zeros(self.n, device=self.q.device)
 
     def reset(self, starting, joints, objects=None, base=None):
-        """joints: positions of the commanded joints (N x J). base: where a free robot starts, x, y and heading (N x 3). objects: position and orientation of every task object (N x K x 7), or None."""
+        """joints: positions of the commanded joints (N x J). base: where a free robot starts, x, y, heading and height (N x 4). objects: position and orientation of every task object (N x K x 7), or None."""
         wp.to_torch(self.world_mask)[: self.n] = starting
         wp.to_torch(self.articulation_mask).view(self.n, -1)[:] = starting[:, None]
         self.solver.reset(self.state, self.world_mask, flags=0)  # clears what the solver remembers
         q = self.start.repeat(self.n, 1)
         q[:, self.at] = joints
         if base is not None:
-            q[:, :2], q[:, 5], q[:, 6] = base[:, :2], (base[:, 2] / 2).sin(), (base[:, 2] / 2).cos()
+            q[:, :2], q[:, 2], q[:, 5], q[:, 6] = base[:, :2], base[:, 3], (base[:, 2] / 2).sin(), (base[:, 2] / 2).cos()
         self.q[:] = torch.where(starting[:, None], q, self.q)
         self.qd.masked_fill_(starting[:, None], 0.0)
         self.finger_target.masked_fill_(starting[:, None], self.open)
@@ -189,6 +195,8 @@ class Physics:
             self.objects[:] = torch.where(starting[:, None, None], objects, self.objects)
             self.object_speed.masked_fill_(starting[:, None], 0.0)
         self.broken.masked_fill_(starting, False)
+        if self.rotors:
+            self.rotors.start(starting)
         if self.human:  # body height may be random, so the drawn capsules change size
             scale = torch.stack([self.human.radius, self.human.length / 2], dim=2)
             wp.to_torch(self.model.shape_scale)[:, :2].index_copy_(0, self.human_shapes.flatten(), scale.flatten(0, 1))

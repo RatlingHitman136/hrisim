@@ -141,8 +141,8 @@ class Metrics:
             torch.where(t["near"] >= self.near_distance, nothing, t["near_speed"]),
             t["touched"] * self.dt if self.obstacles else nothing,
             t["path"],
-            t["effort"],
-            t["energy"],
+            t["effort"] if self.physics.joints else nothing,  # of a robot that flies, only the rotors do work
+            t["energy"] if self.physics.joints else nothing,
             (self.jerk / steps).sqrt(),
             self.clamped.float(),
             self.filtered.float(),

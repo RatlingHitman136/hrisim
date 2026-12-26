@@ -8,7 +8,7 @@ import warp as wp
 from hrisim.config import Range
 from hrisim.gpu import recorded
 from hrisim.interface import Observation
-from hrisim.robot.drive import BodyDrive, JointDrive
+from hrisim.robot.drive import BodyDrive, FlightDrive, JointDrive
 from hrisim.robot.kinematics import ForwardKinematics, InverseKinematics
 from hrisim.simulator import randomness, statistics
 from hrisim.simulator.collisions import Collisions
@@ -50,7 +50,7 @@ class Simulation:
         self.solid = Zones(config.solid, [None] * len(config.obstacles), None, self.robot, bodies, n, device) if config.obstacles else None
         self.monitor = Monitor(config.monitor, self.dt, n, device)
         if config.command == "body_velocity":
-            self.drive = BodyDrive(self.robot, self.physics.motors, self.dt)
+            self.drive = (FlightDrive if self.robot.rotors else BodyDrive)(self.robot, self.physics.motors, self.dt)
         else:
             self.drive = JointDrive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque)
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None
@@ -83,7 +83,9 @@ class Simulation:
         self.start_joints = torch.tensor(config.robot.start_joints or self.robot.home, device=self.device)
         self.lower, self.upper = (torch.tensor(v, device=self.device) for v in (self.robot.lower, self.robot.upper))
         if not self.robot.fixed_base:
-            places = [*(config.robot.start_position or [Range(min=0, max=0)] * 2), config.robot.start_heading]
+            still = lambda value: Range(min=value, max=value)
+            x, y, height = (*(config.robot.start_position or (still(0), still(0))), still(self.robot.start_height))[:3]
+            places = [x, y, config.robot.start_heading, height]
             self.start_low = torch.tensor([float(s.min) for s in places], device=self.device)
             self.start_span = torch.tensor([float(s.max) for s in places], device=self.device) - self.start_low
         self.robot_view = robot_group(self.physics, self.robot)
@@ -148,7 +150,7 @@ class Simulation:
         random = self.draws.stream(randomness.ROBOT)
         noise = 2 * random.uniform(len(self.start_joints)) - 1
         joints = (self.start_joints + noise * self.config.robot.start_noise).clamp(self.lower, self.upper)
-        base = None if self.robot.fixed_base else self.start_low + random.uniform(3) * self.start_span
+        base = None if self.robot.fixed_base else self.start_low + random.uniform(4) * self.start_span
         if self.human:
             self.human.reset(starting, self.draws.stream(randomness.HUMAN))
         self.task.reset(starting, self.draws.stream(randomness.TASK))  # places the objects, so it comes before the physics

@@ -8,7 +8,7 @@ The same tool should test any robot around zones and people, not only arms. One 
 | 2. General core | The code no longer assumes an arm. Your own robots, with a fixed or a free base | Done on 2026-12-25 |
 | Split | `robot/` and `simulator/` are separate, with a test that keeps them so | Done on 2026-12-25 |
 | 3. Wheels (0.2) | A driving command, going to places, and a safety filter that knows how fast a robot can stop or get away | Done on 2026-12-26 |
-| 4. Drones (0.3) | A flying command and a flight controller. The protective stop means hovering | Not started |
+| 4. Drones (0.3) | A flying command and a flight controller. The protective stop means hovering | Done on 2026-12-26 |
 | 5. Legs (0.4) | A walking robot with a ready-made policy that follows the driving command | Not started |
 
 Left out: several robots per environment, training, uneven ground, cameras and lidar. An arm on a cart is a step of its own, best right after wheels, because it has to follow a driving command and a joint command at once.
@@ -92,3 +92,28 @@ What was learned:
 Still open:
 
 - **The torque of a joint is reported too high while it speeds up.** The physics engine takes it from before the step. `energy_j` corrects this. `effort_n2m2s` and `robot.joint_torque` do not yet, and for the arm the effort is 11 to 12% too high, as it was in 0.1.
+
+## Step 4: drones
+
+- **Command:** the same body velocity as for wheels, now also sideways and up. A [flight controller](../interfaces/robot.md#flying) in the firmware turns it into a thrust for each rotor.
+- **Built in:** the robot `crazyflie_2`, places and starts at different heights for `go_to`, and the examples `drone.yaml` and `drone_filter.yaml`, with the same shelf and person as for the cart.
+- **A protective stop** means braking and then hovering. Falling to the floor is a failure.
+
+| Goal | Result |
+| --- | --- |
+| The filter prevents violations of fixed zones | 3 of 5,120 flights entered the zone around the shelf, by 13 mm at most. All three had started closer to it than the buffer of 60 mm. Of the 5,073 that started further away, none did. Without the filter 1,078 did, and 741 hit the shelf |
+| It clearly lowers those with the person | 24 of 5,120 flights instead of 477 |
+| Drones arrive | 97% with the filter. Without it 94%, because 6% crashed |
+| It flies smoothly | At most 5 cm/s too fast and 1 cm too high or low, also while it turns. It needs 0.7 m to stop from 2 m/s |
+| Arms and carts behave as before | On the CPU every value is identical, in 576 episodes of six examples |
+| 1,024 drones run in real time | 2.5 to 2.8 times real time, 3.6 to 4.0 ms per control step in three measurements, with obstacle, person and filter. 4,096 drones run at 2.0 times |
+| Arms and carts are as fast as before | Measured in turns with the version before: arms 3.6 ms per control step, were 3.7. With the person and the filter 7.4 ms, were 7.5. Carts 6.3 ms, as before |
+| Automatic tests | All 225 pass on the GPU, and the 223 that do not measure speed also on the CPU. Of 21 faults put into the new code on purpose, the tests caught 18. One showed a condition that nobody needs, which is gone, and two more checks catch the others |
+
+What was learned:
+
+- **A drone is always a little behind.** It has to lean before it gets faster, which takes 0.12 s. A flight controller that ignores this flies up to 24% too fast at first.
+- **Turning must not bend the flight.** Wheels turn the direction of travel along with the robot, a drone flies on. The plan for its speed is therefore kept in the directions of the room. That more than halved the largest speed error while turning, from 0.34 to 0.14 m/s.
+- **A drone crosses zero without standing still.** The rule that a robot stops before going the other way is right for wheels. For drones it held them back at just the wrong moment, and some got up to 7 cm into a zone.
+- **Drones that do not arrive have the shelf in their way.** That was so for all 146 of them. As with carts, `drive_to` plans no way around.
+- **One ball is a better hull than two crossed capsules,** because leaning does not bring it closer to a zone.

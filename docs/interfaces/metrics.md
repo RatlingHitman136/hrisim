@@ -23,8 +23,8 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `speed_near_human_mps` | Highest speed of the robot while the human was closer than `monitor.near_distance`. Empty if they never were |
 | `collision_s` | How long the robot touched [obstacles](run-config.md#obstacles). Empty without obstacles |
 | `path_length_m` | Distance the robot traveled |
-| `effort_n2m2s` | Squared joint torques, summed over the joints and over time |
-| `energy_j` | Mechanical work of all motors. Braking counts too, so nothing is won back. Heat in the motors is not included |
+| `effort_n2m2s` | Squared joint torques, summed over the joints and over time. Empty for a robot without joints, such as a drone |
+| `energy_j` | Mechanical work of all motors. Braking counts too, so nothing is won back. Heat in the motors is not included. Empty for a robot without joints |
 | `rms_jerk_mps3` | Root mean square jerk of the robot. Lower is smoother |
 | `clamped_steps` | Control steps in which the command was beyond the robot's limits |
 | `filtered_steps` | Control steps in which a filter changed the command |

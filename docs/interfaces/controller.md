@@ -96,9 +96,9 @@ For robots that move around as a whole. `mode = "body_velocity"` returns four nu
 | 2 | Up | m/s |
 | 3 | Turning, to the left | rad/s |
 
-- **Not every robot can do all four.** The [robot description](robot.md#driving) has a top speed for each, and 0 means that it cannot move that way. The built-in cart drives forward and turns. Whatever is beyond its top speeds is clamped.
-- **Sudden changes become smooth ones.** The robot limits how fast its speed changes, and comes to a stand before it goes the other way. In the [trial](../plan/other-robots.md#step-1-the-trial), sudden changes made robots fall.
-- **In a protective stop** the robot brakes as hard as its description allows.
+- **Not every robot can do all four.** The [robot description](robot.md#driving) has a top speed for each, and 0 means that it cannot move that way. The built-in cart drives forward and turns, the drone can do all four. Whatever is beyond its top speeds is clamped.
+- **Sudden changes become smooth ones.** The robot limits how fast its speed changes, and on wheels it comes to a stand before it goes the other way. In the [trial](../plan/other-robots.md#step-1-the-trial), sudden changes made robots fall.
+- **In a protective stop** the robot brakes as hard as its description allows. A drone then hovers.
 
 ## Rules
 
@@ -131,11 +131,11 @@ The last two are logged, so a user can see how often a filter steps in and how o
 - **What it does:** picks the joint velocity closest to the requested one that keeps clearance from shrinking too fast for every valid link and zone pair: at most `approach_rate` times what is left, per second. It accounts for the zone's own motion and knows that a joint at its end stop cannot move further.
 - **When no safe velocity exists,** it reports that. An arm then stands still. That is not always safe, because a moving human can still reach it. The safety monitor and the metrics cover that case.
 - **`approach_rate`** (default 5 per second) is the main setting. Low values are cautious, high values allow closer and faster motion.
-- **Robots that follow a body velocity** differ in two ways. The rate is never higher than what their acceleration and brakes can follow, 1.5 per second for the cart. And when nothing is safe, they get out of the way as well as they can, instead of standing in it. Zones that stand still come first, so a person who walks at a cart cannot drive it into one.
+- **Robots that follow a body velocity** differ in two ways. The rate is never higher than what their acceleration and brakes can follow, 1.5 per second for the cart and 2 for the drone. And when nothing is safe, they get out of the way as well as they can, instead of standing in it. Zones that stand still come first, so a person who walks at a cart cannot drive it into one.
 - **With people,** a lower rate helps such a robot. It starts to react at a distance of walking speed divided by rate, so 1.4 m at 1 per second.
-- **`buffer`** (default 5 mm) is kept free in addition, because motors follow a command slightly late.
+- **`buffer`** (default 5 mm) is kept free in addition, because motors follow a command slightly late. A drone follows much later, so give it about 6 cm, as `examples/drone_filter.yaml` does.
 
-**What you can rely on.** Zones that stand still and are always active are not violated, as long as the episode starts at least the buffer away from them. In a check during stage 2 this held in all of 22,752 episodes. It cannot hold for zones that appear around the robot, or for a person who moves toward it faster than it can get away. Where the person was last seen can also be 30 ms old, so give their zone a `margin`.
+**What you can rely on.** Zones that stand still and are always active are not violated, as long as the episode starts at least the buffer away from them. In a check during stage 2 this held in all of 22,752 episodes, and later for [carts](../plan/other-robots.md#step-3-wheels) and [drones](../plan/other-robots.md#step-4-drones). It cannot hold for zones that appear around the robot, or for a person who moves toward it faster than it can get away. Where the person was last seen can also be 30 ms old, so give their zone a `margin`.
 
 ### Writing your own filter
 
@@ -169,7 +169,7 @@ Torque controllers such as operational-space control cannot use this filter. Com
 | --- | --- | --- |
 | `joint_pd` | Joint velocity | The simplest working controller, and the one to pair with the CBF filter |
 | `osc` | Joint torque | Operational-space control. Shows the torque path and the `model` group |
-| `drive_to` | Body velocity | Turns to the task's target and drives straight there. It does not plan a way around anything |
+| `drive_to` | Body velocity | Turns to the task's target and drives or flies straight there. It does not plan a way around anything |
 | `mppi` | Joint velocity | *Planned:* a batched predictive controller |
 | `policy` | Any | *Planned:* loads a trained policy |
 

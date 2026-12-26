@@ -1,0 +1,16 @@
+<mujoco model="crazyflie_2">
+  <worldbody>
+    <body name="body">
+      <freejoint/>
+      <!-- Measured by others, from the model in MuJoCo Menagerie. The shapes below are only roughly those of the real one. -->
+      <inertial pos="0 0 0" mass="0.027" diaginertia="2.3951e-5 2.3951e-5 3.2347e-5"/>
+      <geom type="box" size="0.015 0.015 0.0125"/>
+      <geom type="box" size="0.046 0.003 0.002" euler="0 0 45"/>
+      <geom type="box" size="0.046 0.003 0.002" euler="0 0 -45"/>
+      <geom type="cylinder" size="0.0225 0.004" pos="0.0325 0.0325 0.01"/>
+      <geom type="cylinder" size="0.0225 0.004" pos="-0.0325 0.0325 0.01"/>
+      <geom type="cylinder" size="0.0225 0.004" pos="-0.0325 -0.0325 0.01"/>
+      <geom type="cylinder" size="0.0225 0.004" pos="0.0325 -0.0325 0.01"/>
+    </body>
+  </worldbody>
+</mujoco>
