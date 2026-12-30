@@ -112,12 +112,15 @@ def test_the_cart_does_what_it_is_told_in_every_direction(device):
     assert (sim.metrics.totals["tick"] > 0).all() and (sim.metrics.clamped > 0).all()
 
 
-def test_the_energy_is_what_it_takes_to_get_going(device):
+def test_energy_and_effort_are_what_it_takes_to_get_going(device):
     sim = drive(device, 1.0, run={"num_envs": 4, "episodes_per_env": 1, "episode_length_s": 0.8})
     while not sim.done():
         sim.step()
     motion = 0.5 * 22.2 * 1.0**2 + 2 * 0.5 * (0.02 + 0.0032) * (1 / 0.08) ** 2  # the whole cart moves, and both motors and wheels turn
     assert torch.allclose(value(sim, "energy_j"), torch.full((4,), motion, device=device), rtol=0.03), f"{value(sim, 'energy_j')}, expected {motion}"
+    torque = (22.2 + 2 * (0.02 + 0.0032) / 0.08**2) * 1.5 * 0.08 / 2  # of each motor, while the cart gets faster by 1.5 m/s²
+    expected = 2 * torque**2 * 1.0 / 1.5
+    assert torch.allclose(value(sim, "effort_n2m2s"), torch.full((4,), expected, device=device), rtol=0.03), f"{value(sim, 'effort_n2m2s')}, expected {expected}"
     assert value(sim, "collision_s").isnan().all() and measure(sim.metrics)["collision_rate"]["value"] is None, "no obstacles, so no such value"
 
 
@@ -129,6 +132,9 @@ def test_tipping_over_is_a_failure(device):
     while not sim.done():
         sim.step()
     assert sim.metrics.result[:, 0].tolist() == [3, 1, 0, 3], "timeout, failure, success, timeout"
+    upright = torch.tensor([[0.0, 0, 0, 1]] * 4, device=device)
+    sunk = SimpleNamespace(base_position=torch.full((4, 3), -0.01, device=device), base_orientation=upright)
+    assert not sim.task.status(SimpleNamespace(robot=sunk))[1].any(), "the origin of your own robot may be at the floor, and then sinks in a little"
 
 
 def test_a_protective_stop_brakes_the_cart(device):

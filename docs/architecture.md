@@ -40,7 +40,7 @@ The code in `src/hrisim/` is split by one question: would this also exist on a r
 | `server/`, `web/` | The website |
 
 - **`robot/` never uses anything from `simulator/`.** The simulator may read the robot's description and call its firmware and kinematics, but it does not know which controllers and filters there are. A test checks this.
-- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, turns a body velocity into smooth wheel speeds or into a thrust for each rotor, and brakes. The simulator's safety system only says *that* the robot has to stop, not how.
+- **The firmware** stands between the command and the motors, and runs at every physics step. It holds up the joints that compensate gravity, turns a body velocity into smooth wheel speeds, into a thrust for each rotor, or into steps with a walking policy, and brakes. The simulator's safety system only says *that* the robot has to stop, not how.
 
 Two things stay simpler than reality:
 

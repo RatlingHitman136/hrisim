@@ -80,7 +80,7 @@ A task is a class based on `hrisim.scenario.Task`. In `src/hrisim/scenario/tasks
 | --- | --- | --- | --- |
 | `reach` | Move the end effector to a random pose | Within a position tolerance, and an orientation tolerance if enabled, for a set time | None |
 | `pick_and_place` | Move a cube to a random place on the table | Cube within tolerance, released and at rest | Cube dropped on the way, or let go away from the goal |
-| `go_to` | Drive or fly to a random place | Within tolerance | The robot tips over or falls to the floor |
+| `go_to` | Drive, fly or walk to a random place | Within tolerance | The robot tips over or falls to the floor |
 | `handover_approach` | *Planned:* bring an object near a human hand and wait | To be defined | To be defined |
 
 **Reaching with a human nearby is not a separate task.** It is `reach` with a human and zones added in the config. Any task can be combined with any human motion and any zones in the same way.

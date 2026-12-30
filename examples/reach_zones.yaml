@@ -3,8 +3,8 @@ schema: 1
 run:
   name: reach-zones
   seed: 1
-  num_envs: 1024
-  episodes_per_env: 5
+  num_envs: 4096
+  episodes_per_env: 10
   episode_length_s: 10
 robot:
   type: franka_fr3

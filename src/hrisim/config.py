@@ -498,6 +498,8 @@ def check(raw, imports=True):
         problems.append(f"controller.type: commands a body velocity, which '{section.type}' cannot follow")
     if robot and mode in ("joint_velocity", "joint_torque") and not robot.joints:
         problems.append(f"controller.type: commands the joints, and '{section.type}' has none")
+    if robot and robot.walking and mode == "body_velocity" and physics and physics.rate_hz % robot.walking.rate_hz:
+        problems.append(f"physics.rate_hz: {physics.rate_hz} is not a whole multiple of {robot.walking.rate_hz}, which is how often the policy of '{section.type}' decides")
     if mode == "body_velocity" and parts["monitor"] and parts["monitor"].joint_deceleration:
         problems.append("monitor.joint_deceleration: has no effect here. A robot that follows a body velocity brakes as its description says")
     if problems:

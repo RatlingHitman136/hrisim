@@ -9,7 +9,7 @@ The same tool should test any robot around zones and people, not only arms. One 
 | Split | `robot/` and `simulator/` are separate, with a test that keeps them so | Done on 2026-12-25 |
 | 3. Wheels (0.2) | A driving command, going to places, and a safety filter that knows how fast a robot can stop or get away | Done on 2026-12-26 |
 | 4. Drones (0.3) | A flying command and a flight controller. The protective stop means hovering | Done on 2026-12-26 |
-| 5. Legs (0.4) | A walking robot with a ready-made policy that follows the driving command | Not started |
+| 5. Legs (0.4) | A walking robot with a ready-made policy that follows the driving command | Built on 2026-12-26. Checks on the GPU still to do |
 
 Left out: several robots per environment, training, uneven ground, cameras and lidar. An arm on a cart is a step of its own, best right after wheels, because it has to follow a driving command and a joint command at once.
 
@@ -34,7 +34,7 @@ What it means for the next steps:
 - **One safety margin does not fit all.** The drone needs 62 cm to stop from 2 m/s, the wheels 9 cm from 1 m/s. The filter has to know that distance.
 - **The drone's flight controller** also works at the controller's 100 Hz, at least for gentle flight.
 - **Of two touching surfaces, the larger friction counts** in MuJoCo, unless one has priority. Sliding parts have to say so.
-- **The walking policy** is an ONNX file, which needs one more package.
+- **The walking policy** is an ONNX file, which needs one more package. (Step 5 found the same policy in a format that PyTorch reads.)
 
 ## Step 2: the general core
 
@@ -91,7 +91,7 @@ What was learned:
 
 Still open:
 
-- **The torque of a joint is reported too high while it speeds up.** The physics engine takes it from before the step. `energy_j` corrects this. `effort_n2m2s` and `robot.joint_torque` do not yet, and for the arm the effort is 11 to 12% too high, as it was in 0.1.
+- **The torque of a joint is reported too high while it speeds up.** The physics engine takes it from before the step. `energy_j` corrects this, and since step 5 `effort_n2m2s` does too, see [metrics](../interfaces/metrics.md). `robot.joint_torque` does not yet.
 
 ## Step 4: drones
 
@@ -117,3 +117,28 @@ What was learned:
 - **A drone crosses zero without standing still.** The rule that a robot stops before going the other way is right for wheels. For drones it held them back at just the wrong moment, and some got up to 7 cm into a zone.
 - **Drones that do not arrive have the shelf in their way.** That was so for all 146 of them. As with carts, `drive_to` plans no way around.
 - **One ball is a better hull than two crossed capsules,** because leaning does not bring it closer to a zone.
+
+## Step 5: legs
+
+- **Command:** the same body velocity, forward, sideways and turning. A [walking policy](../interfaces/robot.md#walking) in the firmware turns it into steps, 50 times per second.
+- **Built in:** the robot `unitree_go2`, and the examples `walker.yaml` and `walker_filter.yaml`, with the same shelf and person as for the cart and the drone.
+- **A protective stop** means standing still on four legs. Falling, or lying on the floor, is a failure.
+- **Also corrected:** `effort_n2m2s`, which was [too high](../interfaces/metrics.md).
+
+So far everything was checked on the CPU only, in short episodes of 6 seconds:
+
+| Goal | Result on the CPU |
+| --- | --- |
+| The filter prevents violations of fixed zones | 5 of 1,460 episodes entered the zone around the shelf, by 44 mm at most. All five had started less than 60 mm away from it, and the buffer is 120 mm. Without the filter 141 of 560 did, and 120 hit the shelf |
+| It clearly lowers those with the person | 37 of 560 episodes instead of 102 |
+| It does not fall | None of 1,460 with the filter. Without it 8 of 560, all after they hit the shelf. None of 200 in 10 s of random commands |
+| Arms, carts and drones behave as before | Every value is identical in 576 episodes of six examples, except the corrected effort |
+| 1,024 robots run in real time | *To be measured on the GPU* |
+| Automatic tests | All 240 that do not measure speed pass. Of 20 faults put into the code on purpose, the tests caught 17; after three more checks they catch all |
+
+What was learned:
+
+- **The policy follows a command only roughly.** Told to walk at 0.8 m/s, the robot walks at 1.0. A correction made this better, but more robots fell when they touched the shelf, so it is gone again.
+- **Legs swing out further than the filter expects,** because it only knows how the base moves. With the usual buffer of 5 mm, robots got up to 8 cm into the zone. With 12 cm, none did that had started at least that far away.
+- **A robot that turns on the spot hardly moves.** So "standing still" also needs that no speed is wanted, not only that there is none.
+- **It arrives less often with the filter,** 61% in 6 s instead of 76%, because it keeps away from the person and does not find a way around the shelf.

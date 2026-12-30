@@ -35,6 +35,8 @@ Speed, path and jerk are those of the end effector, or of the base for a robot w
 
 Clearance, separation, collisions, speed, path, effort and energy are measured on every physics step, jerk on every control step.
 
+**Effort was too high before 2026-12-26,** also in version 0.1: by 5 to 12% for the arm and by a third for the cart, because it counted torques that the motors did not give while a joint sped up. Do not compare it with that of older runs. All other values are unaffected.
+
 A task can add columns of its own after these, such as `target_step_reached` in `pick_and_place`. The summary averages them like the others.
 
 ## `summary.json`

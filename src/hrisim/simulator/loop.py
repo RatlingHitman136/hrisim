@@ -8,7 +8,7 @@ import warp as wp
 from hrisim.config import Range
 from hrisim.gpu import recorded
 from hrisim.interface import Observation
-from hrisim.robot.drive import BodyDrive, FlightDrive, JointDrive
+from hrisim.robot.drive import BodyDrive, FlightDrive, JointDrive, WalkDrive
 from hrisim.robot.kinematics import ForwardKinematics, InverseKinematics
 from hrisim.simulator import randomness, statistics
 from hrisim.simulator.collisions import Collisions
@@ -50,7 +50,7 @@ class Simulation:
         self.solid = Zones(config.solid, [None] * len(config.obstacles), None, self.robot, bodies, n, device) if config.obstacles else None
         self.monitor = Monitor(config.monitor, self.dt, n, device)
         if config.command == "body_velocity":
-            self.drive = (FlightDrive if self.robot.rotors else BodyDrive)(self.robot, self.physics.motors, self.dt)
+            self.drive = (FlightDrive if self.robot.rotors else WalkDrive if self.robot.walking else BodyDrive)(self.robot, self.physics.motors, self.dt)
         else:
             self.drive = JointDrive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque)
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None

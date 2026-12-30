@@ -2,14 +2,12 @@
 
 **Status: draft.** Shared conventions are in the [interfaces overview](README.md).
 
-A robot description says what one needs to know about a robot beyond its model file. Three are built in, in `src/hrisim/robot/models/`: the Franka FR3, an arm; `cart`, a small cart with two driven wheels that is not a real product; and `crazyflie_2`, a drone that weighs 27 grams. You can [add your own](#adding-your-own-robot).
+A robot description says what one needs to know about a robot beyond its model file. Four are built in, in `src/hrisim/robot/models/`: the Franka FR3, an arm; `cart`, a small cart with two driven wheels that is not a real product; `crazyflie_2`, a drone that weighs 27 grams; and `unitree_go2`, a robot dog that weighs 15 kg. You can [add your own](#adding-your-own-robot).
 
 A robot is one of two kinds:
 
 - **With a fixed base,** such as an arm. It is bolted to the origin of its environment.
 - **With a free base,** such as anything on wheels or legs, or in the air. It starts at the origin, facing along x, unless the [config](run-config.md#robot) says otherwise, and has to carry its own weight. If its description says how it [drives](#driving), controllers can command its speed as a whole.
-
-*Not available yet:* walking.
 
 ## What it contains
 
@@ -41,12 +39,13 @@ These have a default and can be left out:
 | `floor` | Height of the floor that people walk on, seen from the robot's origin | 0 | −0.75, because it stands on a table |
 | `driving` | How it follows a body velocity, see [driving](#driving) | None, only its joints can be commanded | None |
 | `rotors` | Its propellers, see [flying](#flying) | None, it does not fly | None |
+| `walking` | How it moves its legs, see [walking](#walking) | None, it does not walk | None |
 | `end_effector` | The body whose pose counts as the end effector | None | Between the fingertips |
 | `finger_*` | The gripper's joints, travel, inertia and gains. The links of its two fingers must be called `left_finger` and `right_finger`, and the last link `payload` | No gripper | 40 mm per finger |
 
 Speed, path and jerk in the [metrics](metrics.md) are those of the end effector, or of the base if there is none.
 
-**What a robot lacks, others cannot use.** A task or controller names what it relies on in `needs`, and the config check refuses a robot without it. `reach`, `pick_and_place`, `joint_pd` and `osc` need an arm: a fixed base and an end effector. `go_to` and `drive_to` need a robot that drives or flies.
+**What a robot lacks, others cannot use.** A task or controller names what it relies on in `needs`, and the config check refuses a robot without it. `reach`, `pick_and_place`, `joint_pd` and `osc` need an arm: a fixed base and an end effector. `go_to` and `drive_to` need a robot that drives, flies or walks.
 
 **Motor inertia matters.** Robot files often leave it out, and the FR3 file does too. Without it the light wrist joints chatter and the arm misses its goal, as the [first test](../first-test.md#what-was-learned) showed.
 
@@ -85,9 +84,36 @@ A drone has `driving` too, without `wheels`, and `rotors` in addition. Its model
 
 A robot is refused if its rotors cannot turn it in every direction, or are too weak to climb while it leans.
 
+## Walking
+
+A robot with legs has `driving` too, without `wheels`, and `walking` in addition. A policy, meaning a small neural network that was trained elsewhere, decides how it moves its legs. Nothing is trained here.
+
+| Part of `walking` | Meaning | Unitree Go2 |
+| --- | --- | --- |
+| `policy` | A function that gives the network's file, saved with TorchScript. It may only have linear layers with ELU between them | The one that comes with Newton's model of the robot |
+| `rate_hz` | How often it decides | 50 |
+| `action_scale` | How far a joint should be away from `home`, in radians, for each 1 that the policy says | 0.25 |
+| `stiffness` | How strongly each joint is pulled there, in newton meters per radian. `velocity_gain` is its damping | 50 |
+
+The policy sees these numbers in this order, all as seen from the robot, and answers with one number per joint:
+
+1. How fast its base moves (3 numbers) and turns (3)
+2. Which way is down (3)
+3. The wanted speed: forward, sideways, turning (3)
+4. For every joint: its distance from `home`, then its speed, then what the policy said last
+
+- **It runs in the robot's firmware,** at its own rate, however often your controller runs. `physics.rate_hz` has to be a whole multiple of that rate.
+- **It follows a command only roughly.** The Go2 walks at up to 1.0 m/s when told to walk at 0.8. Sideways and turning are off by up to a tenth, or a quarter when it does several things at once.
+- **Without a command it stands still** and does not step on the spot. In a protective stop it does the same, and needs about 30 cm to stop from top speed.
+- **Its legs swing out** beyond what the base does. The [filter](controller.md#built-in-cbf-filter) needs a larger `buffer` for that.
+- **The floor is flat,** and the policy knows its speed and tilt exactly. A real robot has to estimate them.
+- **Where the Go2 comes from:** model and policy are from Newton's collection, under the BSD 3-clause and the Apache 2.0 license, and are downloaded on first use. The top speeds are the ones tested here. The real robot is faster.
+
+A robot is refused if its policy does not fit the number of its joints.
+
 ## Links
 
-These are the names for the FR3. The cart has `box`, `left_wheel` and `right_wheel`, the drone only `body`. They are used in `zones.items[].links`.
+These are the names for the FR3. The cart has `box`, `left_wheel` and `right_wheel`, the drone only `body`. The Go2 has `trunk`, and `hip`, `thigh` and `shin` for each leg, such as `front_left_hip` or `rear_right_shin`. They are used in `zones.items[].links`.
 
 `base`, `link_1` to `link_7`, `hand`, `left_finger`, `right_finger`, `payload`
 
@@ -103,6 +129,7 @@ Zones do not measure the detailed mesh. Each link is covered by one or two capsu
 - **A link gets a second capsule** when that makes the fit at least 7 mm tighter. For the FR3 these are the base, links 3, 5, 6 and 7, and the hand.
 
 - **The drone is one ball** of 7 cm radius, because that looks the same however it leans. The drone is flat, so above and below it the ball sticks out by almost 6 cm.
+- **The Go2's capsules** cover its head, its feet and its cover too. They stick out by at most 44 mm on the legs, and 80 mm above and below the trunk.
 
 A link with two capsules still counts as one link. Its clearance is the smaller of the two.
 
@@ -111,6 +138,8 @@ The capsules are fitted from the collision meshes and stored as numbers. To fit 
 ```sh
 uv run python -m hrisim.robot.fit franka_fr3
 ```
+
+The Go2 looks larger than what can collide, so its built-in capsules are larger than what this command gives.
 
 ## Adding your own robot
 
@@ -203,9 +232,3 @@ uv run hrisim run my_cart.yaml
 - **Wheel by wheel:** a controller with `mode = "joint_velocity"` can still command each wheel by itself.
 - **An arm on the cart** is one robot whose joints are the wheels and the arm's joints, in this order in the file. Name the arm's joints in `compensated`, otherwise the arm sinks. It needs a controller and a task of its own for now.
 - **An arm** needs no task or controller of its own. Describe it with `end_effector`, and `reach`, `joint_pd` and the CBF filter work with any number of joints, and `osc` with six or more.
-
-## Open decisions
-
-| Question | Proposal |
-| --- | --- |
-| How does a robot say how it walks? | It follows a body velocity too. A walking policy in its firmware turns that into motor commands. See the [plan](../plan/other-robots.md) |

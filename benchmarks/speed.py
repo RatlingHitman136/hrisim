@@ -1,7 +1,7 @@
 """Speed and GPU memory for different numbers of environments. Run: uv run python benchmarks/speed.py
 
 Every zone slot is in use. With --safety, most of them protect a person and the safety filter runs. With --cart it is
-examples/cart_filter.yaml and with --drone examples/drone_filter.yaml: an obstacle, a person and the filter.
+examples/cart_filter.yaml, and --drone and --walker work alike: an obstacle, a person and the filter.
 Close other programs that use the GPU first.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 def measure(envs, kind=""):
-    """In a process of its own, so that memory starts clean. kind: "", "--safety", "--cart" or "--drone"."""
+    """In a process of its own, so that memory starts clean. kind: "", "--safety", "--cart", "--drone" or "--walker"."""
     import torch
     import warp as wp
     import yaml
@@ -31,7 +31,7 @@ def measure(envs, kind=""):
         "robot": {"type": "franka_fr3", "start_noise": 0.2}, "task": {"type": "reach"}, "controller": {"type": "joint_pd"},
         "zones": {"items": walls + ([{"name": "person", "attach_to": "human", "margin": 0.05}] if safety else [])}, **extra,
     }  # fmt: skip
-    if drives := kind in ("--cart", "--drone"):
+    if drives := kind in ("--cart", "--drone", "--walker"):
         raw = yaml.safe_load((Path(__file__).parent.parent / f"examples/{kind[2:]}_filter.yaml").read_text())
     config, problems = check(raw | {"run": run})
     assert not problems, problems
@@ -64,7 +64,7 @@ def in_own_process(envs, kind=""):
 
 if __name__ == "__main__":
     titles = {"--safety": "Arms with a human and the safety filter:", "--cart": "Carts with an obstacle, a human and the safety filter:",
-              "--drone": "Drones with an obstacle, a human and the safety filter:"}  # fmt: skip
+              "--drone": "Drones with an obstacle, a human and the safety filter:", "--walker": "Robots with legs, an obstacle, a human and the safety filter:"}  # fmt: skip
     kind = next((k for k in titles if k in sys.argv), "")
     sizes = [int(a) for a in sys.argv[1:] if a.isdigit()]
     if sizes:

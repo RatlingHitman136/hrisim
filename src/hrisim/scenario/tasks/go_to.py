@@ -1,3 +1,5 @@
+import math
+
 import torch
 from pydantic import Field
 
@@ -20,8 +22,9 @@ class GoTo(Task):
         n, device = context.num_envs, context.device
         self.place, robot = torch.zeros(n, 3, device=device), context.robot
         self.place[:, 2] = robot.start_height
-        # How high the middle of a robot that flies is when it lies on the floor.
-        self.down = max(r - min(a[2], b[2]) for link in robot.links for a, b, r in link.capsules) if robot.rotors else None
+        # Its middle is lower than this when a robot that flies touches the floor, or when one with legs lies on it.
+        touches = lambda: max(r - min(a[2], b[2]) for link in robot.links for a, b, r in link.capsules)
+        self.down = touches() if robot.rotors else robot.start_height / 2 if robot.walking else -math.inf
         self.level = torch.tensor([[0.0, 0.0, 0.0, 1.0]], device=device).expand(n, 4)
         self.low, high = (torch.tensor(params.area[i::2] + params.height[i : i + 1], device=device) for i in (0, 1))
         self.span, self.free = high - self.low, 3 if robot.rotors else 2  # how many of its coordinates are random
@@ -37,8 +40,6 @@ class GoTo(Task):
         """It fails when the robot tips over, or falls to the floor."""
         robot = observation.robot
         x, y = robot.base_orientation[:, 0], robot.base_orientation[:, 1]
-        fallen = 1 - 2 * (x * x + y * y) < 0.5  # leaning by more than 60 degrees
-        if self.down is not None:
-            fallen = fallen | (robot.base_position[:, 2] < self.down)
+        fallen = (1 - 2 * (x * x + y * y) < 0.5) | (robot.base_position[:, 2] < self.down)  # leaning by more than 60 degrees, or down
         there = (robot.base_position - self.place)[:, : self.free].norm(dim=1) < self.params.tolerance
         return there & ~fallen, fallen

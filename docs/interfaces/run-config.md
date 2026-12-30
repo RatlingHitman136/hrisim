@@ -94,7 +94,7 @@ run:
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `type` | A built-in name, `franka_fr3`, `cart` or `crazyflie_2`, or [your own robot](robot.md#adding-your-own-robot) as `module:NAME` | Required |
+| `type` | A built-in name, `franka_fr3`, `cart`, `crazyflie_2` or `unitree_go2`, or [your own robot](robot.md#adding-your-own-robot) as `module:NAME` | Required |
 | `start_joints` | Joint positions at reset | The robot's own home pose |
 | `start_noise` | Random offset added to each joint at reset | 0 |
 | `start_position` | Where a robot with a free base starts: x and y, and for one that flies also the height | `[0, 0]`, at the robot's own `start_height` |

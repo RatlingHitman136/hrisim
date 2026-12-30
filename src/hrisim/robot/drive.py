@@ -1,6 +1,7 @@
 """The robot's firmware: what happens between a command and the motors, at every physics step."""
 
 import math
+import warnings
 
 import newton
 import torch
@@ -11,7 +12,7 @@ from hrisim.robot.model import add_file
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
 STILL = 0.2  # rad/s. A wheel slower than this stands, and so does a robot that turns more slowly
-HOVERING = 0.05  # m/s. A robot in the air that is slower than this hovers
+HOVERING = 0.05  # m/s. A robot in the air or on legs that is slower than this stays where it is
 GRAVITY = 9.81  # m/s²
 LEAN = 0.8  # how hard a robot in the air may push sideways, as a share of its weight. It then leans by 39 degrees
 
@@ -131,6 +132,71 @@ def _fly(
         thrust[env, r] = wp.clamp(shares[r, 0] * lift + shares[r, 1] * twist[0] + shares[r, 2] * twist[1] + shares[r, 3] * twist[2], 0.0, most)
 
 
+@wp.kernel
+def _see(
+    command: wp.array2d(dtype=float), stopping: wp.array(dtype=int), pose: wp.array(dtype=wp.transform), motion: wp.array(dtype=wp.spatial_vector),
+    position: wp.array2d(dtype=float), speed: wp.array2d(dtype=float), home: wp.array(dtype=float), faster: wp.array(dtype=float),
+    slower: wp.array(dtype=float), every: int, last: wp.array2d(dtype=float), now: wp.array2d(dtype=float), clock: wp.array(dtype=int),
+    decides: wp.array(dtype=bool), seen: wp.array2d(dtype=float),
+):  # fmt: skip
+    """Bring the wanted speed closer to the command, and show the policy where the robot is, whenever it is its turn."""
+    env = wp.tid()
+    for k in range(4):
+        wanted = float(command[env, k])
+        if stopping[env] == 1:
+            wanted = 0.0
+        now[env, k] = smooth(now[env, k], wanted, faster[k], slower[k])
+    decides[env] = clock[env] % every == 0
+    clock[env] += 1
+    if not decides[env]:
+        return
+    q = wp.transform_get_rotation(pose[env])
+    velocity, turning = wp.quat_rotate_inv(q, wp.spatial_top(motion[env])), wp.quat_rotate_inv(q, wp.spatial_bottom(motion[env]))
+    down, wish = wp.quat_rotate_inv(q, wp.vec3(0.0, 0.0, -1.0)), wp.vec3(now[env, 0], now[env, 1], now[env, 3])
+    for i in range(3):
+        seen[env, i] = velocity[i]
+        seen[env, 3 + i] = turning[i]
+        seen[env, 6 + i] = down[i]
+        seen[env, 9 + i] = wish[i]
+    joints = home.shape[0]
+    for j in range(joints):
+        seen[env, 12 + j] = position[env, j] - home[j]
+        seen[env, 12 + joints + j] = speed[env, j]
+        seen[env, 12 + 2 * joints + j] = last[env, j]
+
+
+@wp.kernel
+def _layer(
+    decides: wp.array(dtype=bool), before: wp.array2d(dtype=float), weights: wp.array2d(dtype=float), bias: wp.array(dtype=float), last: bool,
+    after: wp.array2d(dtype=float),
+):  # fmt: skip
+    """One layer of the policy, with ELU after all but the last."""
+    env, i = wp.tid()
+    if not decides[env]:
+        return
+    total = float(bias[i])
+    for j in range(before.shape[1]):
+        total += weights[i, j] * before[env, j]
+    if total < 0.0 and not last:
+        total = wp.exp(total) - 1.0
+    after[env, i] = total
+
+
+@wp.kernel
+def _step(
+    now: wp.array2d(dtype=float), decided: wp.array2d(dtype=float), motion: wp.array(dtype=wp.spatial_vector), position: wp.array2d(dtype=float),
+    speed: wp.array2d(dtype=float), home: wp.array(dtype=float), scale: float, stiffness: wp.array(dtype=float), damping: wp.array(dtype=float), most: wp.array(dtype=float), first: int, standing: wp.array(dtype=bool), force: wp.array2d(dtype=float),
+):  # fmt: skip
+    """Pull every joint like a spring to where the policy wants it. The motors' own speed control, with a target of 0, is the damping."""
+    env = wp.tid()
+    for j in range(home.shape[0]):
+        slows = damping[j] * speed[env, j]
+        pull = stiffness[j] * (home[j] + scale * decided[env, j] - position[env, j])
+        force[env, first + j] = wp.clamp(pull - slows, -most[j], most[j]) + slows
+    rests = now[env, 0] == 0.0 and now[env, 1] == 0.0 and now[env, 3] == 0.0
+    standing[env] = rests and wp.length(wp.spatial_top(motion[env])) < HOVERING
+
+
 class JointDrive:
     """For commands to the joints. Follows them, holds up the joints that compensate gravity, and brakes when told to stop."""
 
@@ -159,7 +225,7 @@ class BodyDrive:
     def __init__(self, robot, motors, dt):
         """dt: seconds between two physics steps."""
         driving, self.motors, self.n, self.device = robot.driving, motors, motors.speed.shape[0], motors.speed.device
-        if len(driving.wheels) != len(robot.joints):
+        if len(driving.wheels) != len(robot.joints) and not robot.walking:
             raise ValueError(f"driving: the robot '{robot.name}' has {len(robot.joints)} joints, but wheels has {len(driving.wheels)} rows")
         for joint, row, fastest in zip(robot.joints, driving.wheels, robot.max_velocity):
             if (needed := sum(abs(share) * top for share, top in zip(row, driving.top_speed))) > fastest:
@@ -212,6 +278,59 @@ class FlightDrive(BodyDrive):
         """stopping: per environment, whether the robot has to stop. `standing` then says whether it hovers."""
         outputs = [self.now_wp, self.due, self.standing, self.motors.thrust]
         wp.launch(_fly, self.n, inputs=[self.command_wp, stopping, *self.settings], outputs=outputs, device=self.device)
+
+
+class WalkDrive(BodyDrive):
+    """For body velocities of a robot with legs. A policy decides on every step it takes, also on how it stands still.
+
+    What it knows about its own speed and tilt is exact here. A real robot estimates them.
+    """
+
+    def __init__(self, robot, motors, dt):
+        super().__init__(robot, motors, dt)
+        driving, walking, j = robot.driving, robot.walking, len(robot.joints)
+        layers = read_policy(walking.policy(), 12 + 3 * j, j)
+        self.layers = [[wp.array(part, dtype=float, device=self.device) for part in layer] for layer in layers]
+        zeros = lambda width: wp.zeros((self.n, width), dtype=float, device=self.device)
+        self.values = [zeros(12 + 3 * j), *(zeros(len(bias)) for _, bias in layers)]  # what the policy sees, and what each layer makes of it
+        self.clock, self.decides = wp.zeros(self.n, dtype=int, device=self.device), wp.zeros(self.n, dtype=bool, device=self.device)
+        listed = lambda values: numbers(values, self.device)
+        limits = [listed([rate * dt for rate in rates]) for rates in (driving.acceleration, driving.braking)]
+        home = listed(robot.home)
+        self.sees = [motors.pose, motors.motion, motors.position, motors.speed, home, *limits, round(1 / (dt * walking.rate_hz))]
+        self.moves = [motors.motion, motors.position, motors.speed, home, walking.action_scale, listed(walking.stiffness), listed(robot.velocity_gain),
+                      listed(robot.max_torque), motors.first]  # fmt: skip
+
+    def start(self, starting):
+        super().start(starting)
+        wp.to_torch(self.clock).masked_fill_(starting, 0)
+        wp.to_torch(self.values[-1]).masked_fill_(starting[:, None], 0.0)
+
+    def tick(self, stopping):
+        """stopping: per environment, whether the robot has to stop. `standing` then says whether it stands on its legs."""
+        launch = lambda kernel, size, inputs, outputs: wp.launch(kernel, size, inputs=inputs, outputs=outputs, device=self.device)
+        launch(_see, self.n, [self.command_wp, stopping, *self.sees, self.values[-1]], [self.now_wp, self.clock, self.decides, self.values[0]])
+        for i, (weights, bias) in enumerate(self.layers):
+            launch(_layer, self.values[i + 1].shape, [self.decides, self.values[i], weights, bias, i + 1 == len(self.layers)], [self.values[i + 1]])
+        launch(_step, self.n, [self.now_wp, self.values[-1], *self.moves], [self.standing, self.motors.force])
+
+
+def read_policy(path, seen, decided):
+    """The weights and the bias of every layer of a network that was saved with TorchScript.
+
+    shortcut: PyTorch calls this format outdated. Read the ONNX file next to it, with one more package, when it stops loading these.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        network = torch.jit.load(str(path), map_location="cpu")
+    parts = [part for part in network.modules() if not list(part.children()) and part.original_name != "Identity"]
+    kinds = [part.original_name for part in parts]
+    if kinds != ["Linear", "ELU"] * (len(kinds) // 2) + ["Linear"]:
+        raise ValueError(f"the policy {path} has the layers {', '.join(kinds)}, but only linear ones with ELU between them can be used")
+    layers = [(part.weight.detach().numpy(), part.bias.detach().numpy()) for part in parts[::2]]
+    if (sizes := (layers[0][0].shape[1], len(layers[-1][1]))) != (seen, decided):
+        raise ValueError(f"the policy {path} sees {sizes[0]} numbers and decides on {sizes[1]}, but the robot's joints need {seen} and {decided}")
+    return layers
 
 
 def numbers(values, device):

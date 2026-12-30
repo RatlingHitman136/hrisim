@@ -131,7 +131,7 @@ class Physics:
         self.rotors = Rotors(self, robot) if robot.rotors else None
         base = self.body_q_wp[:, 0], self.state.body_qd.reshape(shape)[:, 0]
         self.motors = Motors(self.qd_wp, self.gravity_wp, self.target_velocity_wp, self.applied_wp, layout.columns, self.speeds.start,
-                             *base, self.rotors.wanted if self.rotors else None)  # fmt: skip
+                             *base, self.rotors.wanted if self.rotors else None, self.state.joint_q.reshape((num_envs, -1))[:, self.at])  # fmt: skip
         self.base_center = wp.to_torch(self.model.body_com)[0]  # the base's center of mass, seen from its origin
         self.start = self.q[:1].clone()  # how a robot begins, except for its commanded joints
         self.start[:, self.fingers] = self.open

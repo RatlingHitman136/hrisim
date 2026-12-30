@@ -38,3 +38,4 @@ class Motors:
     pose: Any = None  # where the base is and how it is turned
     motion: Any = None  # speed of its center of mass, and how fast it turns
     thrust: Any = None  # what each rotor should push with, if there are any
+    position: Any = None  # measured position of the commanded joints

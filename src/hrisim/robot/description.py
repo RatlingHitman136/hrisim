@@ -64,6 +64,16 @@ class Rotors:
         return np.linalg.pinv(self.effects(center))
 
 
+@dataclass(frozen=True)
+class Walking:
+    """How a robot with legs walks: a policy, trained elsewhere, tells the joints where to go. See docs/interfaces/robot.md for what it sees."""
+
+    policy: Callable[[], Path]  # a small network, saved with TorchScript
+    rate_hz: int  # how often it decides
+    action_scale: float  # radians that a joint should be away from `home`, for each 1 that the policy says
+    stiffness: tuple  # of each joint, in newton meters per radian that it is away from there. Its damping is `velocity_gain`
+
+
 @dataclass(frozen=True, kw_only=True)
 class Robot:
     """What one needs to know about a robot beyond its model file. See docs/interfaces/robot.md."""
@@ -86,6 +96,7 @@ class Robot:
     floor: float = 0.0  # height of the floor that people walk on
     driving: Driving | None = None  # for robots that follow a body velocity
     rotors: Rotors | None = None  # for robots that fly
+    walking: Walking | None = None  # for robots with legs
     end_effector: str | None = None
     finger_joints: tuple = ()  # the gripper, if there is one
     finger_travel: float = 0.0
@@ -101,6 +112,10 @@ class Robot:
         if self.rotors and (self.fixed_base or not self.driving or self.joints):
             # shortcut: nothing moves on a robot that flies, extend FlightDrive when one has to carry an arm
             raise ValueError(f"the robot '{self.name}' has rotors, so it needs fixed_base=False, a `driving` and no joints")
+        if self.walking and (self.fixed_base or not self.driving or not self.joints or self.driving.wheels):
+            raise ValueError(f"the robot '{self.name}' walks, so it needs fixed_base=False, joints, and a `driving` without wheels")
+        if self.walking and len(self.walking.stiffness) != len(self.joints):
+            raise ValueError(f"the robot '{self.name}' has {len(self.joints)} joints, but walking.stiffness has {len(self.walking.stiffness)} values")
 
     @property
     def link_names(self):

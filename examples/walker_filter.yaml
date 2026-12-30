@@ -1,0 +1,35 @@
+# The same as walker.yaml, with the safety filter.
+schema: 1
+run:
+  name: walker-filter
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 5
+  episode_length_s: 20
+robot:
+  type: unitree_go2
+  start_position: [{min: -3, max: 3}, {min: -3, max: 3}]
+  start_heading: {min: -3.14, max: 3.14}
+task:
+  type: go_to
+controller:
+  type: drive_to
+obstacles:
+  - {name: shelf, size: [0.4, 1.5, 1.2], position: [-1, 0.5]}
+human:
+  type: scripted
+  motion: walk_across
+  speed: {min: 0.8, max: 1.4}
+  start_delay_s: {min: 0, max: 3}
+zones:
+  items:
+    - name: person
+      attach_to: human
+      margin: 0.2
+    - name: around-shelf
+      shape: {type: box, size: [0.4, 1.5, 1.2]}
+      position: [-1, 0.5, 0.6]
+      margin: 0.1
+filters:
+  - type: cbf
+    params: {approach_rate: 1.5, buffer: 0.12}  # legs swing out by up to 8 cm, which the filter does not foresee

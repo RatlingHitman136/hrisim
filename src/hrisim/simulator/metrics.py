@@ -64,9 +64,9 @@ def _count(
     totals.last[env] = here
     for j in range(first, first + joints):
         torque = drive[env, j] + gravity[env, j]
-        totals.effort[env] += torque * torque * dt
         # MuJoCo reports the drive's torque for the speed before the step, but the step already counts that the speed changes.
         torque -= gain[j] * (after[env, j] - before[env, j])
+        totals.effort[env] += torque * torque * dt
         totals.energy[env] += wp.abs(torque * 0.5 * (before[env, j] + after[env, j])) * dt
     totals.touched[env] += touching[env]
     totals.tick[env] += 1

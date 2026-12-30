@@ -13,7 +13,11 @@ def add_file(builder, robot):
     elif path.suffix == ".xml":
         builder.add_mjcf(str(path), floating=not robot.fixed_base, enable_self_collisions=False)
     else:
+        from pxr import UsdUtils
+
+        quiet = UsdUtils.CoalescingDiagnosticDelegate()  # it swallows some hundred warnings about materials
         builder.add_usd(str(path), enable_self_collisions=False)
+        del quiet
     return [label.split("/")[-1] for label in builder.body_label]
 
 

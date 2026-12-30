@@ -65,3 +65,7 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-26 | The flight controller belongs to the robot and comes with the tool. The simulator only turns the wanted thrust into a push | On a real drone it is firmware too. Its settings follow from how fast the rotors are, so your own drone needs no tuning |
 | 2026-12-26 | *For now,* a drone flies in still air, starts hovering, and carries nothing | Enough to test how it behaves around zones and people. Wind, take-off and landing can come when a test needs them |
 | 2026-12-26 | A drone's late reaction is covered by a larger `buffer` in the filter, not by a prediction | A prediction in the filter gave almost the same result and needed 25 more lines |
+| 2026-12-26 | The walking policy belongs to the robot and runs in its firmware, at its own rate | On a real robot dog it does too. Controllers, filters and tasks then work as for a cart |
+| 2026-12-26 | *For now,* policies are read from TorchScript files with linear layers and ELU, and calculated in Warp | The Go2's policy exists in this format, so no new package is needed, and nothing in the fast loop leaves the GPU. PyTorch calls the format outdated, so ONNX may follow |
+| 2026-12-26 | That the robot dog walks faster than told is not corrected | A correction made it more exact, but 12 to 18 of 128 fell when they touched the shelf, instead of 4 |
+| 2026-12-26 | `effort_n2m2s` counts the torque that the motors really gave, like `energy_j` | It was 5 to 12% too high for the arm. Older runs keep their values |
