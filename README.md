@@ -88,7 +88,7 @@ The examples are made for a GPU, so make `num_envs` and `episodes_per_env` in a 
 uv run hrisim run my_run.yaml --device cpu --processes 8
 ```
 
-With 256 robot dogs, eight processes were 4.2 times as fast as one on a laptop with 16 cores. Each took about 0.65 GB of memory, and more environments need more. Such a run gives the same episodes, but you cannot watch, change or resume it.
+With 256 robot dogs, eight processes were 5.2 times as fast as one on a laptop with 16 cores, and twelve 6.2 times. Each took about 0.7 GB of memory, and more environments need more. Such a run gives the same episodes and can do everything that others can. On the website, the number of processes is next to the config.
 
 ## Documentation
 

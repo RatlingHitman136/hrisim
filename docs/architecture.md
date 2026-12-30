@@ -84,6 +84,7 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 - **The fast loop never waits for the CPU.** Its steps between two decisions can then be recorded once and replayed as a single call, on the GPU and on the CPU.
 - **Every value has one owner.** All sections can read the shared state on the GPU, but only one may write each value.
 - **Changes from outside wait in a queue.** Zone edits, stop requests and opening another environment take effect at the start of the next control step.
+- **On the CPU, processes can share the work.** `runs/split.py` then looks like one simulation to the live view, the viewer and the results. Each process simulates some of the environments, and they take every control step together.
 - **Newton stays inside.** Sections may use Newton, Warp or MuJoCo types between themselves, but never pass them to user code.
 
 ### Clocks

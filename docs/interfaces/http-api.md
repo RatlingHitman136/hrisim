@@ -51,8 +51,8 @@ A run is identified by the name of its folder, such as `reach-zones-20261215-103
 | Method and path | What it does |
 | --- | --- |
 | `GET /` | The page |
-| `GET /api/runs` | All runs, newest first: id, name, state, episodes done and planned, success rate, start and end time, whether it was edited, whether it `can_resume`, and the error of a failed run |
-| `POST /api/runs` | Starts a run, or queues it. Body: `{"config": "<the config file as text>"}`. Answers `201` with the id, or `400` with the list of problems the config check found |
+| `GET /api/runs` | All runs, newest first: id, name, state, episodes done and planned, success rate, start and end time, whether it was edited, whether it `can_resume`, how many `processes` it uses, and the error of a failed run |
+| `POST /api/runs` | Starts a run, or queues it. Body: `{"config": "<the config file as text>"}`, and if you like `"processes"`, how many share the work on the CPU, 1 by default. Answers `201` with the id, or `400` with the list of problems the config check found |
 | `GET /api/runs/{id}` | The run as in the list, plus `summary` once there is one, `num_envs`, and `recorded_env` if it can be replayed |
 | `POST /api/runs/{id}/stop` | Stops a running run after its current control step, or takes a queued one out of the queue. `409` if it is over |
 | `POST /api/runs/{id}/resume` | Puts a stopped or failed run into the queue, to go on from its last checkpoint. `409` if it cannot |

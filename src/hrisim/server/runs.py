@@ -94,7 +94,7 @@ class Runs:
             "episodes_total": episodes.get("planned", status.get("episodes_total", episodes.get("total"))),
             "success_rate": rate.get("value", status.get("success_rate")), "edited": summary.get("edited", False),
             "queued": status.get("queued"), "started": status.get("started"), "ended": status.get("ended"),
-            "error": status.get("error") or (None if status or summary else "It left no results"),
+            "processes": status.get("processes", 1), "error": status.get("error") or (None if status or summary else "It left no results"),
         }  # fmt: skip
 
     def list(self):
@@ -121,8 +121,8 @@ class Runs:
             "summary": read_json(folder / "summary.json") or None, "num_envs": config.get("run", {}).get("num_envs"), "recorded_env": recorded,
         }  # fmt: skip
 
-    def add(self, text):
-        """Check a config and put it in the queue. Returns the id of the run. Raises ConfigError."""
+    def add(self, text, processes=1):
+        """Check a config and put it in the queue. processes: how many share the work on the CPU. Returns the id of the run. Raises ConfigError."""
         try:
             raw = yaml.safe_load(text)
         except (yaml.YAMLError, RecursionError) as error:
@@ -135,7 +135,7 @@ class Runs:
         with self.lock:
             folder = new_folder(self.folder, config.run.name)
             total = config.run.num_envs * config.run.episodes_per_env
-            write_status(folder, {"state": "queued", "queued": time.time(), "episodes_done": 0, "episodes_total": total})
+            write_status(folder, {"state": "queued", "queued": time.time(), "episodes_done": 0, "episodes_total": total, "processes": processes})
             (folder / "config.yaml").write_text(text)  # last, because it makes the folder a run
         self.start_next()
         return folder.name
@@ -163,6 +163,8 @@ class Runs:
             folder = self.folder / waiting[-1]["id"]
             own = [part for name in self.allow for part in ("--allow", name)]
             task = ["resume", folder] if (folder / CHECKPOINT).exists() else ["run", folder / "config.yaml", "--folder", folder]
+            if (processes := read_json(folder / "status.json").get("processes", 1)) > 1:
+                task += ["--processes", str(processes)]
             with open(folder / "log.txt", "ab") as log:  # a file, so that the run can go on without this server
                 program = subprocess.Popen(
                     [*self.command, *task, *own], stdin=subprocess.DEVNULL, stdout=log, stderr=log,

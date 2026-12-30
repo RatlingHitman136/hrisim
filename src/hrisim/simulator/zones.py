@@ -311,6 +311,11 @@ def link_shapes(capsules, bodies, device, held=None):
     return shapes
 
 
+def check_envs(envs, n):
+    if envs is not None and (not isinstance(envs, list) or not all(isinstance(e, int) and 0 <= e < n for e in envs)):
+        raise ValueError(f"envs must be a list of environments from 0 to {n - 1}, or left out for all")
+
+
 class Zones:
     def __init__(self, section, behaviors, human, robot, bodies, num_envs, device, payload=None):
         """human: the simulated person or None. behaviors: for each zone its class and settings, or None.
@@ -407,8 +412,7 @@ class Zones:
 
         action, envs = change.get("action"), change.get("envs")
         n = self.values.shape[0]
-        if envs is not None and (not isinstance(envs, list) or not all(isinstance(e, int) and 0 <= e < n for e in envs)):
-            raise ValueError(f"envs must be a list of environments from 0 to {n - 1}, or left out for all")
+        check_envs(envs, n)
         rows = torch.arange(n, device=self.values.device) if envs is None else torch.tensor(envs, dtype=torch.long, device=self.values.device)
         if action == "add":
             try:

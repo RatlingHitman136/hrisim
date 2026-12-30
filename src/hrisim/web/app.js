@@ -145,7 +145,7 @@ async function showRun(id) {
   $("resume").hidden = !run.can_resume
   $("resume").disabled = false
   $("run-note").textContent = run.error ?? {
-    queued: "Waits until the GPU is free.", starting: "The simulation is being prepared. The first time on a computer this takes a minute or two.",
+    queued: "Waits until the run before it is over.", starting: "The simulation is being prepared. The first time on a computer this takes a minute or two.",
   }[run.state] ?? ""
   $("run-note").classList.toggle("bad", run.state === "failed")
   $("numbers").replaceChildren()
@@ -430,6 +430,7 @@ $("again").onclick = async () => {
   const answer = await fetch(`api/runs/${run.id}/files/config.yaml`)
   $("config").value = await answer.text()
   $("example").value = ""
+  $("processes").value = run.processes
   $("problems").replaceChildren()
   location.hash = "new"
 }
@@ -440,7 +441,7 @@ $("start").onsubmit = async event => {
   button.disabled = true
   $("problems").replaceChildren()
   try {
-    const { id } = await api("runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: $("config").value }) })
+    const { id } = await api("runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ config: $("config").value, processes: Number($("processes").value) }) })
     await refresh()
     location.hash = id
   } catch (error) {

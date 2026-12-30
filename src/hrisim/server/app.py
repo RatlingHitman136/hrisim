@@ -135,6 +135,7 @@ class Replays:
 
 class Start(BaseModel):
     config: Annotated[str, Field(max_length=200_000)]
+    processes: Annotated[int, Field(ge=1, le=os.cpu_count() or 1)] = 1
 
 
 def fetch(method, port, path, body, headers):
@@ -219,6 +220,8 @@ def create_app(runs, token=None, mlflow_port=None):
 
     @app.exception_handler(RequestValidationError)
     async def misread(request, error):
+        if any("processes" in problem["loc"] for problem in error.errors()):
+            return JSONResponse({"error": f"processes must be a whole number from 1 to {os.cpu_count() or 1}, one per CPU core"}, 400)
         return JSONResponse({"error": 'Send {"config": "<the config file as text>"} as JSON'}, 400)
 
     @app.exception_handler(NotPossible)
@@ -255,7 +258,7 @@ def create_app(runs, token=None, mlflow_port=None):
 
     @app.post("/api/runs", status_code=201)
     def add_run(start: Start):
-        return {"id": runs.add(start.config)}
+        return {"id": runs.add(start.config, start.processes)}
 
     @app.get("/api/runs/{id}")
     def one_run(id: str):

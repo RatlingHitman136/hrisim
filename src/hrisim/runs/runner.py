@@ -10,10 +10,11 @@ from pathlib import Path
 import torch
 import yaml
 
-from hrisim.runs import checkpoint, results, split
+from hrisim.runs import checkpoint, results
 from hrisim.runs.folders import alive, new_folder, process_start, read_json, write_status
 from hrisim.runs.live import Channel, Live
 from hrisim.simulator.loop import Simulation
+from hrisim.runs.split import Split
 from hrisim.runs.tracking import Tracker
 from hrisim.runs.viewer import Recorder, Viewer
 
@@ -24,11 +25,11 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
     """Returns the run folder and the summary.
 
     folder: where to run, if it already exists. resume: go on with the run in that folder, from its last checkpoint.
-    processes: how many share the work, on the CPU only. Such a run cannot be watched, changed or resumed.
+    processes: how many share the work, on the CPU only.
     Raises CannotResume, before anything is changed, if that is not possible.
     """
-    if processes > 1 and (resume or "cuda" in device or config.run.target_precision):
-        raise ValueError("only a new run on the CPU without run.target_precision can be split between processes")
+    if processes > 1 and "cuda" in device:
+        raise ValueError("only a run on the CPU can be split between processes")
     folder = Path(folder) if folder else new_folder(config.output.folder, config.run.name)
     earlier, saved = read_json(folder / "status.json"), None
     if resume:
@@ -36,7 +37,7 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
             raise checkpoint.CannotResume(f"{folder} is still running")
         saved = checkpoint.load(folder, config)
     status = {"state": "starting", "pid": os.getpid(), "process_start": process_start(), "started": time.time()}
-    status |= {"episodes_done": earlier.get("episodes_done", 0), "episodes_total": config.run.num_envs * config.run.episodes_per_env}
+    status |= {"episodes_done": earlier.get("episodes_done", 0), "episodes_total": config.run.num_envs * config.run.episodes_per_env, "processes": processes}
     # Your own classes may sit next to the config file, so a resumed run has to know where that was.
     status["source"] = earlier.get("source") if resume else str(Path(source).resolve().parent) if source else None
     write_status(folder, status)  # first of all, because a folder without it looks like a run that failed
@@ -55,21 +56,9 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
     status["mlflow_run"] = tracker.run_id
     try:
         report("Preparing. The first time on a computer this takes a minute or two.")
+        simulation = Split(config, processes) if processes > 1 else Simulation(config, device)
         if processes > 1:
-            # Its state stays "starting", because "running" promises a live connection.
-            total, start = status["episodes_total"], time.perf_counter()
-
-            def progress(done):
-                report(f"{done:,} of {total:,} episodes")
-                write_status(folder, status | {"episodes_done": done})
-
-            whole, steps = split.simulate(config, processes, progress)
-            real, simulated = time.perf_counter() - start, steps / config.controller.rate_hz
-            summary = results.write(folder, whole, {"simulated_s": simulated, "real_s": real, "times_real_time": simulated / real})
-            write_status(folder, status | {"state": "finished", "ended": time.time(), "episodes_done": summary["episodes"]["total"]})
-            tracker.finish(folder, summary, "finished")
-            return folder, summary
-        simulation = Simulation(config, device)
+            opened.append(simulation)
         changes = checkpoint.restore(folder, simulation, saved) if resume else []
         # Started after the simulation, which records GPU work: another thread must not use the GPU while it does.
         viewer = Viewer(config.robot_description, config.task_class.objects(config.task_params), len(simulation.physics.body_names), obstacles=config.obstacles)

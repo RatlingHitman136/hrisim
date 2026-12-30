@@ -101,6 +101,16 @@ def test_one_run_at_a_time_and_a_cancelled_one_is_gone(site, tmp_path):
     assert web.ask(f"/api/runs/{first['id']}/stop", "POST")[0] == 409, "it is over already"
 
 
+def test_a_run_can_use_several_processes(site, tmp_path):
+    web, text = site(), yaml.safe_dump(raw_config())
+    id = web.ask("/api/runs", "POST", {"config": text, "processes": 2})[1]["id"]
+    until(lambda: (tmp_path / id / "arguments.json").exists() and read_json(tmp_path / id / "arguments.json"))
+    assert read_json(tmp_path / id / "arguments.json")[-2:] == ["--processes", "2"]
+    for wrong in (0, 100_000, "many"):
+        status, answer, *_ = web.ask("/api/runs", "POST", {"config": text, "processes": wrong})
+        assert status == 400 and "processes must be a whole number" in answer["error"]
+
+
 def test_a_run_ended_by_force_is_marked_failed_and_the_website_goes_on(site, tmp_path):
     web = site()
     first, second = web.start("first")[1]["id"], web.start("second")[1]["id"]

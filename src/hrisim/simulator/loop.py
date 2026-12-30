@@ -262,14 +262,17 @@ class Simulation:
 
         This waits for the GPU, so call it only now and then.
         """
-        if (self.draw >= MOST_DRAWS).any():
-            raise SimulationError(self.explain_unfair_start())
+        self.check_starts()
         target, metrics = self.config.run.target_precision, self.metrics
         while (self.episode >= metrics.rounds).all():
             if target is None or metrics.rounds >= target.max_rounds or statistics.precise(metrics, target):
                 return True
             metrics.count_rounds(metrics.rounds + 1)  # only now, when the last round is complete: quick episodes must not count more
         return False
+
+    def check_starts(self):
+        if (self.draw >= MOST_DRAWS).any():
+            raise SimulationError(self.explain_unfair_start())
 
     def explain_unfair_start(self):
         env = int(self.draw.argmax())

@@ -1,7 +1,9 @@
-"""Splits a run between processes, because Warp uses only one core on the CPU. Each one simulates some of the environments."""
+"""Splits a simulation between processes, because Warp uses only one core on the CPU. Each one simulates some of the environments."""
 
 import multiprocessing
-import time
+import pickle
+import signal
+import traceback
 from multiprocessing.connection import wait
 from types import SimpleNamespace
 
@@ -10,71 +12,184 @@ import warp as wp
 
 from hrisim import config as configs
 from hrisim.simulator.loop import Simulation, SimulationError
+from hrisim.simulator.metrics import Metrics
+from hrisim.simulator.zones import check_envs
 
-LOOK_EVERY = 50  # control steps between two reports
+BOTH_WAYS = ("episode", "rejected", "values", "result", "kept_zone", "window", "window_near")  # a run also writes these, between two steps
+PER_SLOT = ("kind", "rule", "follows")  # of a zone, the same in every environment
 
 
-def simulate(config, processes, report=lambda done: None):
-    """Everything that `results.write` reads from a simulation, and the control steps of the part that took longest.
+def state(sim):
+    """What a run reads from a simulation, one row per environment, except for PER_SLOT."""
+    metrics, zones, physics = sim.metrics, sim.zones, sim.physics
+    people = {"radius": sim.human.radius, "length": sim.human.length} if sim.human else {}
+    return people | {
+        "episode": sim.episode, "rejected": sim.rejected, **dict(zip(("values", "result", "kept_zone"), metrics.kept)), "held": metrics.held,
+        **{name: metrics.totals[name] for name in ("tick", "violated", "window", "window_near")},
+        "body_q": physics.body_q, "body_qd": physics.body_qd, "objects": sim.objects.position, "goal": sim.task.goal()[0],
+        "clearance": zones.clearance, "sizes": zones.values, **{name: wp.to_torch(getattr(zones.set, name)) for name in ("on", "turn", *PER_SLOT)},
+    }  # fmt: skip
 
-    report: called every other second with the number of finished episodes.
+
+class Split:
+    """Looks like one `Simulation` to a run and everything that shows or saves it. The state is in memory that all processes share.
+
+    They take every step together. So between two steps nothing changes, and zone changes reach all environments at the same time.
     """
-    spawn, n = multiprocessing.get_context("spawn"), config.run.num_envs
-    processes = min(processes, n)
-    firsts = [i * n // processes for i in range(processes + 1)]
-    parts, done, results, last = {}, [0] * processes, [None] * processes, time.monotonic()
-    try:
-        for i, (first, end) in enumerate(zip(firsts, firsts[1:])):
-            raw = config.resolved()
-            raw["run"]["num_envs"], raw["output"]["record_env"] = end - first, None
-            ours, theirs = spawn.Pipe(duplex=False)
-            process = spawn.Process(target=_part, args=(theirs, raw, first, list(configs.allowed)), daemon=True)
-            process.start()
-            theirs.close()  # so that `ours` notices when the process is gone
-            parts[ours] = i, process
-        while waiting := [pipe for pipe, (i, _) in parts.items() if results[i] is None]:
-            for pipe in wait(waiting, timeout=2):
-                try:
-                    message = pipe.recv()
-                except EOFError:
-                    raise SimulationError("one of the processes ended early. What it printed says why. If it was killed, there may be too little memory for so many") from None
-                if isinstance(message, Exception):
-                    raise message
-                if isinstance(message, int):
-                    done[parts[pipe][0]] = message
-                else:
-                    results[parts[pipe][0]] = message
-            if time.monotonic() - last > 2:
-                last = time.monotonic()
-                report(sum(done))
-    finally:
-        for _, process in parts.values():
+
+    done = Simulation.done
+
+    def __init__(self, config, processes):
+        wp.init()  # no simulation does it here
+        self.config, n = config, config.run.num_envs
+        self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
+        processes = min(processes, n)
+        self.firsts, self.parts, self.waiting = [i * n // processes for i in range(processes + 1)], [], {}
+        spawn = multiprocessing.get_context("spawn")
+        try:
+            for first, end in zip(self.firsts, self.firsts[1:]):
+                raw = config.resolved()
+                raw["run"]["num_envs"], raw["output"]["record_env"] = end - first, None
+                ours, theirs = spawn.Pipe()
+                process = spawn.Process(target=_part, args=(theirs, raw, first, list(configs.allowed)), daemon=True)
+                process.start()
+                theirs.close()  # so that `ours` notices when the process is gone
+                self.parts.append((ours, process))
+                self.waiting[ours] = len(self.waiting)
+            known = self._answers()[0]
+            shared = {name: torch.zeros(shape if name in PER_SLOT else (n, *shape[1:]), dtype=dtype).share_memory_() for name, (shape, dtype) in known.pop("state").items()}
+            self._ask("share", shared)
+        except BaseException:
+            self.close()
+            raise
+        s = SimpleNamespace(**shared)
+        self.episode, self.rejected = s.episode, s.rejected
+        self.physics = SimpleNamespace(body_names=known["body_names"], body_q=s.body_q, body_qd=s.body_qd)
+        self.objects, self.task = SimpleNamespace(position=s.objects), SimpleNamespace(goal=lambda: (s.goal, None))
+        self.human = SimpleNamespace(radius=s.radius, length=s.length) if config.human else None
+        self.zones = SimpleNamespace(names=known["names"], attached=known["attached"], shape=s.clearance.shape, clearance=s.clearance, values=s.sizes, edit=self._edit,
+                                     set=SimpleNamespace(**{name: wp.from_torch(shared[name]) for name in ("on", "turn", *PER_SLOT)}))  # fmt: skip
+        self.metrics = _Metrics(names=known["metrics"], main=known["main"], held=s.held, kept=(s.values, s.result, s.kept_zone),
+                                totals={name: shared[name] for name in ("tick", "violated", "window", "window_near")})  # fmt: skip
+        self.metrics.count_rounds(config.run.episodes_per_env)
+
+    def step(self):
+        self._ask("step")
+
+    def check_starts(self):
+        self._ask("check_starts")
+
+    def _edit(self, change):
+        envs = change.get("envs")
+        check_envs(envs, self.config.run.num_envs)
+        parts = zip(self.firsts, self.firsts[1:])
+        changes = [change if envs is None else change | {"envs": [env - first for env in envs if first <= env < end]} for first, end in parts]
+        self.zones.names, self.zones.attached = self._ask("edit", *changes)[0]
+
+    def _ask(self, what, *values):
+        """Have every process do something, with a value of its own or the same for all. Returns their answers."""
+        for i, (pipe, _) in enumerate(self.parts):
+            self.waiting[pipe] = i
+            try:
+                pipe.send((what, values[i] if len(values) > 1 else values[0] if values else None))
+            except BrokenPipeError:
+                pass  # it is gone, which `_answers` notices
+        return self._answers()
+
+    def _answers(self):
+        answers = [None] * len(self.parts)
+
+        def collect():
+            while self.waiting:
+                for pipe in wait(list(self.waiting)):
+                    i = self.waiting.pop(pipe)
+                    try:
+                        answers[i] = pipe.recv()
+                    except (EOFError, ConnectionResetError):
+                        answers[i] = SimulationError("one of the processes ended early. What it printed says why. If it was killed, there may be too little memory for so many")
+
+        try:
+            collect()
+        except KeyboardInterrupt:
+            collect()  # what is saved next must not be from the middle of a step
+            raise
+        for answer in answers:
+            if isinstance(answer, Exception):
+                raise answer
+        return answers
+
+    def close(self):
+        for pipe, process in self.parts:
             process.terminate()
-    joined = lambda name: torch.cat([torch.from_numpy(part[name]) for part in results])
-    metrics = SimpleNamespace(names=results[0]["names"], rounds=config.run.episodes_per_env, values=joined("values"), result=joined("result"), zone=joined("zone"))
-    whole = SimpleNamespace(config=config, metrics=metrics, rejected=joined("rejected"), zones=SimpleNamespace(names=results[0]["zones"]))
-    return whole, max(part["steps"] for part in results)
+            process.join()
+            pipe.close()
+
+
+class _Metrics(SimpleNamespace):
+    count_rounds = Metrics.count_rounds
 
 
 def _part(pipe, raw, first, allowed):
     """One process. first: the number of its first environment in the whole run."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C reaches every process, but the run decides what happens then
     wp.config.log_level = wp.LOG_WARNING
     torch.set_num_threads(1)  # the other cores have parts of their own
-    for name in allowed:
-        configs.allow(name)
-    config, problems = configs.check(raw)
-    if problems:
-        raise configs.ConfigError(problems)
+    torch.manual_seed(first)  # otherwise your own classes would draw the same random numbers in every process
     try:
-        simulation, steps = Simulation(config, "cpu", first), 0
-        while not simulation.done():
-            for _ in range(LOOK_EVERY):
-                simulation.step()
-            steps += LOOK_EVERY
-            pipe.send(int((simulation.metrics.result >= 0).sum()))  # fails when the run is gone, which ends this process too
-    except SimulationError as error:
-        pipe.send(error)
-        return
-    metrics = simulation.metrics
-    arrays = {name: getattr(metrics, name).numpy() for name in ("values", "result", "zone")}  # NumPy, because PyTorch would send handles to memory that ends with this process
-    pipe.send(arrays | {"rejected": simulation.rejected.numpy(), "steps": steps, "names": metrics.names, "zones": simulation.zones.names})
+        try:
+            for name in allowed:
+                configs.allow(name)
+            config, problems = configs.check(raw)
+            if problems:
+                raise configs.ConfigError(problems)
+            sim, shared = Simulation(config, "cpu", first), {}
+            pipe.send({"state": {name: (tuple(t.shape), t.dtype) for name, t in state(sim).items()}, "body_names": sim.physics.body_names, "names": sim.zones.names,
+                       "attached": sim.zones.attached, "metrics": sim.metrics.names, "main": sim.metrics.main})  # fmt: skip
+        except Exception as error:
+            _send_error(pipe, error)
+            return
+
+        def publish():
+            for name, tensor in state(sim).items():
+                shared[name][:] = tensor
+
+        def take():
+            own = state(sim)
+            for name in BOTH_WAYS:
+                own[name][:] = shared[name]
+
+        while True:
+            what, value = pipe.recv()
+            answer = None
+            try:
+                if what == "share":
+                    rows = slice(first, first + config.run.num_envs)
+                    shared = {name: tensor if name in PER_SLOT else tensor[rows] for name, tensor in value.items()}
+                    publish()
+                elif what == "step":
+                    take()
+                    sim.step()
+                    publish()
+                elif what == "check_starts":
+                    sim.check_starts()
+                elif what == "edit":
+                    take()  # `publish` would undo what the run wrote since the last step
+                    sim.zones.edit(value)
+                    publish()
+                    answer = sim.zones.names, sim.zones.attached
+            except Exception as error:
+                _send_error(pipe, error)
+            else:
+                pipe.send(answer)
+    except (EOFError, BrokenPipeError, ConnectionResetError):
+        pass  # the run is gone, so this process ends too
+
+
+def _send_error(pipe, error):
+    if not isinstance(error, (SimulationError, ValueError)):
+        traceback.print_exc()  # it comes from your own code or is a bug, and the run only sees its last line
+    try:
+        pickle.loads(pickle.dumps(error))
+    except Exception:
+        error = SimulationError(f"{type(error).__name__}: {error}")
+    pipe.send(error)

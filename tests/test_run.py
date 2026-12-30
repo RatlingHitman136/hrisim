@@ -172,7 +172,7 @@ def test_the_gpu_is_used_if_there_is_one(tmp_path, capsys, monkeypatch):
     said = capsys.readouterr()
     assert said.out.count("so this runs on the CPU") == 1 and said.err.count("Use --device cpu") == 1
     monkeypatch.setattr(warp, "is_cuda_available", lambda: True)
-    assert cli.main(["run", str(file), "--processes", "2"]) == 1 and "needs --device cpu" in capsys.readouterr().err
+    assert cli.main(["run", str(file), "--processes", "2"]) == 1 and "more than 1 needs --device cpu" in capsys.readouterr().err
 
 
 def test_a_run_split_between_processes_has_the_same_episodes(tmp_path, monkeypatch):
@@ -197,7 +197,7 @@ def test_an_error_in_one_process_ends_the_whole_run(tmp_path):
     with pytest.raises(SimulationError, match="environment [01]: no fair start.*'trap'"):
         run(config, device="cpu", processes=2)
     assert read_json(next(tmp_path.glob("test-*")) / "status.json")["state"] == "failed"
-    with pytest.raises(ValueError, match="only a new run on the CPU"):
+    with pytest.raises(ValueError, match="only a run on the CPU"):
         run(config, device="cuda:0", processes=2)
 
 
