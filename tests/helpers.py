@@ -200,3 +200,59 @@ class WrappedReader(SingleRobot):
             "jacobian": see.model.ee_jacobian, "torque": see.robot.joint_torque, "opening": see.robot.gripper_opening, "time": see.meta.time, "source": see.meta.source,
         }  # fmt: skip
         return np.zeros(7)
+
+
+class JointsTo(Controller):
+    """Commands joint positions: the start, with the first joint moved by `by`."""
+
+    mode = "joint_position"
+
+    class Params(Controller.Params):
+        by: float = 0.3
+
+    def __init__(self, context, params):
+        super().__init__(context, params)
+        self.goal = torch.zeros(context.num_envs, len(context.robot.joints), device=context.device)
+
+    def act(self, observation):
+        moved = observation.robot.joint_position.clone()
+        moved[:, 0] += self.params.by
+        self.goal[:] = torch.where(observation.meta.just_reset[:, None], moved, self.goal)
+        return self.goal
+
+
+class ReachesByJoints(JointPD):
+    """Commands the joint positions for the task's target."""
+
+    mode = "joint_position"
+
+    def act(self, observation):
+        task = observation.task
+        self.kinematics.restart(observation.meta.just_reset, observation.robot.joint_position)
+        return self.kinematics.improve(task.target_position, task.target_orientation), task.target_gripper
+
+
+class ReachesByPose(Controller):
+    """Commands the task's target itself."""
+
+    mode = "end_effector_pose"
+
+    def act(self, observation):
+        return torch.cat([observation.task.target_position, observation.task.target_orientation], 1), observation.task.target_gripper
+
+
+class PoseOf(Controller):
+    """The same pose for everyone. In environment 1, the first command of the first episode is not a number."""
+
+    mode = "end_effector_pose"
+
+    class Params(Controller.Params):
+        x: float = 0.5
+        broken: bool = False
+
+    def act(self, observation):
+        pose = torch.tensor([self.params.x, 0, 0.4, 1, 0, 0, 0], device=observation.robot.ee_position.device).repeat(len(observation.robot.ee_position), 1)
+        if self.params.broken:
+            pose[1, 0] = float("nan")
+            self.params.broken = False
+        return pose

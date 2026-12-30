@@ -20,7 +20,7 @@ def write(folder, simulation, speed, changes=0):
         out = csv.writer(file)
         first, rest = metrics.names[:2], metrics.names[2:]
         out.writerow(["environment", "episode", "result", *first, "violated", rest[0], "violated_zones", *rest[1:]])
-        whole = ("draws", "clamped_steps", "filtered_steps", "no_safe_command_steps", "protective_stops")
+        whole = ("draws", "clamped_steps", "missed_pose_steps", "filtered_steps", "no_safe_command_steps", "protective_stops")
         cell = lambda name, v: "" if math.isnan(v) else int(v) if name in whole else f"{v:.6g}"
         for env, episode in (result >= 0).nonzero().tolist():
             row = dict(zip(metrics.names, values[env, episode].tolist()))

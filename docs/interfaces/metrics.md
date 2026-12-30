@@ -27,6 +27,7 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `energy_j` | Mechanical work of all motors. Braking counts too, so nothing is won back. Heat in the motors is not included. Empty for a robot without joints |
 | `rms_jerk_mps3` | Root mean square jerk of the robot. Lower is smoother |
 | `clamped_steps` | Control steps in which the command was beyond the robot's limits |
+| `missed_pose_steps` | Control steps in which the inverse kinematics was more than 1 cm or 0.05 rad away from the [commanded pose](controller.md#positions-and-poses). Always 0 for other commands |
 | `filtered_steps` | Control steps in which a filter changed the command |
 | `no_safe_command_steps` | Control steps in which a filter found no safe command |
 | `protective_stops` | How often the monitor stopped the robot |

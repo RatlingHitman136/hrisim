@@ -8,8 +8,8 @@ import warp as wp
 from hrisim.config import Range
 from hrisim.gpu import recorded
 from hrisim.interface import Observation
-from hrisim.robot.drive import BodyDrive, FlightDrive, JointDrive, WalkDrive
-from hrisim.robot.kinematics import ForwardKinematics, InverseKinematics
+from hrisim.robot.drive import BodyDrive, FlightDrive, JointDrive, WalkDrive, pull
+from hrisim.robot.kinematics import ForwardKinematics, InverseKinematics, PoseFollower
 from hrisim.simulator import randomness, statistics
 from hrisim.simulator.collisions import Collisions
 from hrisim.simulator.grasp import Grasp, box_capsule
@@ -53,7 +53,7 @@ class Simulation:
         if config.command == "body_velocity":
             self.drive = (FlightDrive if self.robot.rotors else WalkDrive if self.robot.walking else BodyDrive)(self.robot, self.physics.motors, self.dt)
         else:
-            self.drive = JointDrive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque)
+            self.drive = JointDrive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque, config.command == "joint_position")
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None
 
         context = dict(num_envs=n, device=self.device, period=self.period, robot=self.robot)
@@ -90,6 +90,11 @@ class Simulation:
             self.start_low = torch.tensor([float(s.min) for s in places], device=self.device)
             self.start_span = torch.tensor([float(s.max) for s in places], device=self.device) - self.start_low
         self.robot_view = robot_group(self.physics, self.robot)
+        kind, self.limits = config.controller_class.mode, (-self.drive.limit, self.drive.limit)
+        self.poses = PoseFollower(self.robot, n, device) if kind == "end_effector_pose" else None
+        self.positions, self.pull = kind in ("joint_position", "end_effector_pose"), None
+        if self.positions and config.filters:  # they work with speeds
+            self.pull = torch.tensor(pull(self.robot), device=self.device)
         self.groups = set().union(*(reader.groups for reader in (self.controller, *self.filters)))
         if "model" in self.groups:
             known = (Dynamics if self.robot.fixed_base else DrivingModel)(self.physics, self.robot)
@@ -220,28 +225,38 @@ class Simulation:
         command, gripper = command if isinstance(command, tuple) else (command, None)
         unchanged = self.physics.gripper
         gripper = unchanged if gripper is None else gripper.float().expand(len(unchanged))
-        command, broken, clamped = self.make_safe(command)
-        broken |= ~torch.isfinite(gripper)
+        lost = missed = torch.zeros_like(self.metrics.held)
+        if self.poses:
+            if command.shape != (len(unchanged), 7):
+                raise SimulationError(f"a pose command has shape {tuple(command.shape)}, expected {(len(unchanged), 7)}")
+            command, lost, missed = self.poses(command, groups["meta"].just_reset, self.robot_view)
+        if self.positions:
+            command, broken, clamped = self.make_safe(command, (self.lower, self.upper), self.robot_view.joint_position)
+        else:
+            command, broken, clamped = self.make_safe(command, self.limits)
+        if self.pull is not None:
+            command = (self.pull * (command - self.robot_view.joint_position)).clamp(*self.limits)
+        broken |= lost | ~torch.isfinite(gripper)
         gripper = torch.where(broken | self.metrics.held, unchanged, gripper.clamp(0, 1))
         filtered, no_safe = torch.zeros_like(broken), torch.zeros_like(broken)
         for part in self.filters:
             command, changed, impossible = part.apply(Observation(type(part).__name__, **allowed(part)), command)
-            command, unusable, _ = self.make_safe(command)
+            command, unusable, _ = self.make_safe(command, self.limits)
             broken, filtered, no_safe = broken | unusable, filtered | changed, no_safe | impossible
-        return command, gripper, (broken, clamped, filtered, no_safe)
+        return command, gripper, (broken, clamped, missed, filtered, no_safe)
 
-    def make_safe(self, command):
-        """A value that is not a number ends the episode, and commands beyond the limits are clamped."""
+    def make_safe(self, command, limits, still=0.0):
+        """A value that is not a number ends the episode, and commands beyond the limits are clamped. still: the command that moves nothing."""
         if command.shape != self.drive.command.shape:
             raise SimulationError(f"a command has shape {tuple(command.shape)}, expected {tuple(self.drive.command.shape)}")
         broken = ~torch.isfinite(command).all(1)
-        command = torch.where((broken | self.metrics.held)[:, None], 0.0, command)
-        clamped = command.clamp(-self.drive.limit, self.drive.limit)
+        command = torch.where((broken | self.metrics.held)[:, None], still, command)
+        clamped = command.clamp(*limits)
         return clamped, broken, (clamped != command).any(1)
 
-    def evaluate(self, broken, clamped, filtered, no_safe):
+    def evaluate(self, broken, clamped, missed, filtered, no_safe):
         """Close the episodes that ended. If several reasons apply, the first one here counts."""
-        self.metrics.count_step(clamped, filtered, no_safe)
+        self.metrics.count_step(clamped, missed, filtered, no_safe)
         going = ~self.metrics.held
         succeeded, failed = self.task.status(Observation(type(self.task).__name__, robot=self.robot_view))
         late = self.metrics.steps >= self.config.episode_steps

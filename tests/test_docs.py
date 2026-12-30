@@ -23,6 +23,7 @@ def blocks(page, language):
     "page, name, where",
     [
         ("controller.md", "Brake", "controller"), ("controller.md", "SlowNearZones", "filter"), ("controller.md", "ManyHoming", "controller"),
+        ("controller.md", "Follow", "controller"),
         ("zones.md", "Grows", "behavior"), ("task.md", "Touch", "task"),
     ],  # fmt: skip
 )

@@ -89,6 +89,7 @@ class Robot:
     deceleration: float = 0.0
     motor_inertia: tuple = ()
     velocity_gain: tuple = ()
+    position_gain: tuple = ()  # in Nm per radian, only to follow commanded positions. `velocity_gain` is its damping
     home: tuple = ()
     fixed_base: bool = True  # bolted down, or free to move
     start_height: float = 0.0  # of a free base, in meters
@@ -107,6 +108,8 @@ class Robot:
         for part in ("lower", "upper", "max_velocity", "max_torque", "motor_inertia", "velocity_gain", "home"):
             if len(getattr(self, part)) != len(self.joints):
                 raise ValueError(f"the robot '{self.name}' has {len(self.joints)} joints, but {part} has {len(getattr(self, part))} values")
+        if self.position_gain and len(self.position_gain) != len(self.joints):
+            raise ValueError(f"the robot '{self.name}' needs one position_gain for each of its {len(self.joints)} joints")
         if self.joints and self.deceleration <= 0:
             raise ValueError(f"the robot '{self.name}' needs a deceleration above 0 to stop its joints")
         if self.rotors and (self.fixed_base or not self.driving or self.joints):

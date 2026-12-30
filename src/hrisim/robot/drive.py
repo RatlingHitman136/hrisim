@@ -21,12 +21,13 @@ LEAN = 0.8  # how hard a robot in the air may push sideways, as a share of its w
 def _run(
     command: wp.array2d(dtype=float), stopping: wp.array(dtype=int), measured: wp.array2d(dtype=float), weight: wp.array2d(dtype=float),
     carried: wp.array(dtype=float), first: int, slowdown: float, gain: wp.array(dtype=float), limit: wp.array(dtype=float), torque: int,
-    before: wp.array(dtype=int), braking: wp.array2d(dtype=float), standing: wp.array(dtype=bool), target: wp.array2d(dtype=float),
+    position: wp.array2d(dtype=float), pull: wp.array(dtype=float), before: wp.array(dtype=int), braking: wp.array2d(dtype=float), standing: wp.array(dtype=bool), target: wp.array2d(dtype=float),
     force: wp.array2d(dtype=float),
 ):  # fmt: skip
     """Hold the joints up against gravity, and pass the command on or brake.
 
     With torque commands the motors follow no speed, so the brake is a damper toward the falling speed.
+    With positions, `pull` is above 0. The motors give gain * (wanted - speed), so this wanted speed makes them a spring with a damper.
     """
     env = wp.tid()
     for i in range(carried.shape[0]):
@@ -34,6 +35,8 @@ def _run(
     fastest = float(0.0)
     for j in range(command.shape[1]):
         wanted, speed = float(command[env, j]), float(measured[env, j])
+        if pull[j] > 0.0:
+            wanted = wp.clamp(pull[j] * (wanted - position[env, j]), -limit[j], limit[j])
         if stopping[env] == 1:
             if before[env] == 0:
                 braking[env, j] = measured[env, j]
@@ -197,14 +200,20 @@ def _step(
     standing[env] = rests and wp.length(wp.spatial_top(motion[env])) < HOVERING
 
 
+def pull(robot):
+    """The speed that each joint wants per radian that it is away from its target, in 1/s."""
+    return [stiffness / damping for stiffness, damping in zip(robot.position_gain, robot.velocity_gain)]
+
+
 class JointDrive:
     """For commands to the joints. Follows them, holds up the joints that compensate gravity, and brakes when told to stop."""
 
-    def __init__(self, robot, motors, deceleration, torque):
-        """deceleration: in rad/s per physics step. torque: whether the command is joint torques instead of joint speeds."""
+    def __init__(self, robot, motors, deceleration, torque, position=False):
+        """deceleration: in rad/s per physics step. torque, position: whether the command is one of these instead of joint speeds."""
         self.motors, self.n, self.device = motors, motors.speed.shape[0], motors.speed.device
         self.settings = [motors.speed, motors.weight, carried(robot, motors), motors.first, deceleration, numbers(robot.velocity_gain, self.device),
-                         numbers(robot.max_torque, self.device), int(torque)]  # fmt: skip
+                         numbers(robot.max_torque if torque else robot.max_velocity, self.device), int(torque), motors.position,
+                         numbers(pull(robot) if position else [0.0] * len(robot.joints), self.device)]  # fmt: skip
         self.command_wp, self.braking = (wp.zeros(motors.speed.shape, dtype=float, device=self.device) for _ in range(2))
         self.before, self.standing = wp.zeros(self.n, dtype=int, device=self.device), wp.zeros(self.n, dtype=bool, device=self.device)
         self.command = wp.to_torch(self.command_wp)  # set by the controller, or the last filter

@@ -27,6 +27,7 @@ A robot with motors at its joints also needs these. A drone leaves them out:
 | `deceleration` | How hard each joint brakes in a protective stop, in rad/s² | 10 |
 | `motor_inertia` | Inertia of each motor, seen at its joint | 0.3 for joints 1 to 4, 0.11 for 5 to 7 |
 | `velocity_gain` | How strongly each joint corrects its speed | 100 for joints 1 to 4, 30 for 5 to 7 |
+| `position_gain` | How strongly each joint is pulled to a [commanded position](controller.md#positions-and-poses), in newton meters per radian. `velocity_gain` is its damping. Only needed for arms that follow positions or poses | 1000 for joints 1 to 4, 300 for 5 to 7 |
 | `home` | Joint positions at reset, unless the config says otherwise | Gripper pointing down |
 
 These have a default and can be left out:

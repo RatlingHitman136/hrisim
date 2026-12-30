@@ -43,7 +43,7 @@ Save it as `my_controller.py` next to your config file and use it with `type: my
 
 ## Command modes
 
-Joint velocity, joint torque and body velocity are available, end-effector pose and joint position not yet. The diagram shows those for joints; body velocity has [its own section](#body-velocity).
+A controller names one of these as its `mode`: `joint_velocity`, `joint_position`, `end_effector_pose`, `joint_torque` or `body_velocity`. The diagram shows those for joints; body velocity has [its own section](#body-velocity).
 
 Every command ends up as joint torques, but by a different route. Only joint torque commands bypass the safety filter.
 
@@ -56,8 +56,9 @@ flowchart LR
         torque["Joint torque"]
     end
     pose --> ik["Inverse kinematics"]
-    ik --> filter["CBF filter<br>(optional)"]
-    position --> filter
+    ik --> position
+    position -- "with a filter:<br>as a velocity" --> filter["CBF filter<br>(optional)"]
+    position -- "without" --> joint
     velocity --> filter
     filter --> joint["Joint layer with<br>gravity compensation"]
     joint --> robot["Robot"]
@@ -71,9 +72,9 @@ flowchart LR
 
 | Mode | Shape | What happens next | Can be filtered by the CBF filter |
 | --- | --- | --- | --- |
-| Joint position | N × J | The joint layer drives each joint to the target | Yes |
+| Joint position | N × J | The joint layer pulls each joint to the target, [like a spring](#positions-and-poses) | Yes |
 | Joint velocity | N × J | The joint layer tracks the velocity | Yes |
-| End-effector pose | N × 7, position then orientation | Converted to joint velocities before any filter runs | Yes |
+| End-effector pose | N × 7, position then orientation | Inverse kinematics turns it into joint positions | Yes |
 | Joint torque | N × J | Applied directly, with gravity compensation added | No |
 | Body velocity | N × 4 | The robot turns it into the speeds of its wheels | Yes |
 
@@ -84,6 +85,35 @@ A command also carries an optional gripper opening per environment, from 0 (clos
 **Torque commands exclude gravity** for every joint that compensates it by itself, as Franka's own torque interface does. A zero torque command therefore holds the FR3 in place instead of letting it fall. For a robot that does not, the controller has to add `model.gravity_torque`, as `osc` does.
 
 **Torque commands do not limit speed.** Torques beyond `max_torque` are clamped, but nothing stops a joint from turning faster than `max_velocity`, as the real robot would. In a protective stop the monitor slows each joint with a damping torque instead of the joint drive.
+
+### Positions and poses
+
+For robots with a fixed base. A joint position is where each joint should go. An end-effector pose is where the end effector should be, in the same frame as the task's target. This controller finishes every built-in task for arms:
+
+```python
+import torch
+
+from hrisim.robot import Controller
+
+
+class Follow(Controller):
+    mode = "end_effector_pose"
+
+    def act(self, observation):
+        task = observation.task
+        return torch.cat([task.target_position, task.target_orientation], 1), task.target_gripper
+```
+
+Nothing plans the movement. Every joint is pulled to its target by a spring with a damper, at every physics step:
+
+`torque = position_gain × (target − position) − velocity_gain × speed`
+
+- **Simulators such as Isaac Lab, ManiSkill and MuJoCo use the same law.** A learned policy needs the gains that it was trained with. Set them as [`robot.position_gain` and `robot.velocity_gain`](run-config.md#robot).
+- **The FR3's gains** are 1000 and 100 for joints 1 to 4, 300 and 30 for the others. Their ratio of 10 per second is that of the Panda in ManiSkill and the FR3 in MuJoCo Menagerie.
+- **Far targets do not make it faster than the robot is.** The spring asks for at most `max_velocity`, and the torque ends at `max_torque`.
+- **With a filter,** the same law becomes a velocity once per control step: `position_gain / velocity_gain × (target − position)`. The filters then see a joint velocity. So a robot moves slightly differently with a filter, even where no zone is near.
+- **Positions beyond the joint limits** are clamped and counted in `clamped_steps`.
+- **Poses** become joint positions through the built-in inverse kinematics, which improves its last solution at every control step. After a far jump it needs about 10 steps. `missed_pose_steps` counts those in which it was more than 1 cm or 0.05 rad away from the pose. If a pose is out of reach, the arm goes as close as the inverse kinematics finds.
 
 ### Body velocity
 
@@ -126,8 +156,7 @@ The last two are logged, so a user can see how often a filter steps in and how o
 
 ### Built-in CBF filter
 
-- **Accepts** joint position, joint velocity and body velocity. **Returns** a body velocity if it got one, otherwise a joint velocity. End-effector poses work too, because they have already become joint velocities by then.
-- **Position commands** are first turned into the velocity that would reach the target in one control step, limited to the robot's maximum joint speeds.
+- **Accepts** joint velocity and body velocity, and returns the same kind. Joint positions and end-effector poses work too, because they have [become joint velocities](#positions-and-poses) by then.
 - **What it does:** picks the joint velocity closest to the requested one that keeps clearance from shrinking too fast for every valid link and zone pair: at most `approach_rate` times what is left, per second. It accounts for the zone's own motion and knows that a joint at its end stop cannot move further.
 - **When no safe velocity exists,** it reports that. An arm then stands still. That is not always safe, because a moving human can still reach it. The safety monitor and the metrics cover that case.
 - **`approach_rate`** (default 5 per second) is the main setting. Low values are cautious, high values allow closer and faster motion.
@@ -226,4 +255,3 @@ class ManyHoming(SingleRobot):
 | Question | Proposal |
 | --- | --- |
 | Which batched solver does the CBF filter use? | One with a fixed number of iterations, so cost per step is predictable. Compare candidates on the first benchmark |
-| What if a target cannot be reached by any joint position? | Use the closest one the inverse kinematics finds, and report how often this happens |

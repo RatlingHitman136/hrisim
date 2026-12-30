@@ -72,6 +72,8 @@ FR3 = Robot(
     # Values from Newton's example_robot_panda_hydro.py.
     motor_inertia=(0.3, 0.3, 0.3, 0.3, 0.11, 0.11, 0.11),
     velocity_gain=(100.0, 100.0, 100.0, 100.0, 30.0, 30.0, 30.0),
+    # Ten times the damping, as for the Panda in ManiSkill and the FR3 in MuJoCo Menagerie.
+    position_gain=(1000.0, 1000.0, 1000.0, 1000.0, 300.0, 300.0, 300.0),
     home=(0.0, -math.pi / 4, 0.0, -3 * math.pi / 4, 0.0, math.pi / 2, math.pi / 4),
     finger_joints=("fr3_finger_joint1", "fr3_finger_joint2"),
     finger_travel=0.04,

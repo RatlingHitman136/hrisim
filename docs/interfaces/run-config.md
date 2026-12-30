@@ -99,6 +99,7 @@ run:
 | `start_noise` | Random offset added to each joint at reset | 0 |
 | `start_position` | Where a robot with a free base starts: x and y, and for one that flies also the height | `[0, 0]`, at the robot's own `start_height` |
 | `start_heading` | The direction it looks in, in radians. At 0 it looks along x | 0 |
+| `position_gain`, `velocity_gain` | How strongly the joints of an arm follow [positions](controller.md#positions-and-poses) and speeds. One value for all joints, or one each | The robot's own |
 
 ### `task` and `controller`
 

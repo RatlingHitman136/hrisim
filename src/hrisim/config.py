@@ -3,7 +3,7 @@
 import importlib
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -13,7 +13,6 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 from hrisim.interface import COMMANDS, GROUPS
 
 SHAPES = ("sphere", "capsule", "box", "half_space")
-LATER = "is described in the docs but not available yet"
 HUMAN_LINKS = (
     "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
     "left_leg", "right_leg",
@@ -150,12 +149,17 @@ class Run(Params):
     target_precision: TargetPrecision | None = None
 
 
+Gain = Annotated[float, Field(gt=0)] | list[Annotated[float, Field(gt=0)]]
+
+
 class RobotSection(Params):
     type: str
     start_joints: list[float] | None = None
     start_noise: float = Field(0, ge=0)
     start_position: Annotated[list[Setting], Field(min_length=2, max_length=3)] | None = None  # x and y, only for a free base, and the height if it flies
     start_heading: Setting = Range(min=0, max=0)  # radians, where 0 looks along x
+    position_gain: Gain | None = None  # instead of the robot's own, for all joints or one each
+    velocity_gain: Gain | None = None
 
 
 class ControllerSection(Part):
@@ -429,6 +433,14 @@ def check(raw, imports=True):
             problems.append(f"robot.start_joints: needs {len(robot.joints)} values, has {len(section.start_joints)}")
         elif not all(lo <= q <= hi for lo, q, hi in zip(robot.lower, section.start_joints, robot.upper)):
             problems.append("robot.start_joints: beyond the joint limits")
+    gains = {name: value for name in ("position_gain", "velocity_gain") if robot and (value := getattr(section, name)) is not None}
+    if gains and not (robot.fixed_base and robot.joints):
+        problems.append(f"robot.{', robot.'.join(gains)}: only for arms with a fixed base")
+    elif gains:
+        gains = {name: tuple(value) if isinstance(value, list) else (value,) * len(robot.joints) for name, value in gains.items()}
+        wrong = [f"robot.{name}: needs one value, or {len(robot.joints)}, has {len(value)}" for name, value in gains.items() if len(value) != len(robot.joints)]
+        problems += wrong
+        robot = robot if wrong else replace(robot, **gains)
     physics, controller, run, zones, output = (parts[n] for n in ("physics", "controller", "run", "zones", "output"))
     if run and output and output.record_env is not None and output.record_env >= run.num_envs:
         problems.append(f"output.record_env: there are only {run.num_envs} environments, numbered from 0")
@@ -476,8 +488,14 @@ def check(raw, imports=True):
     if "controller" in classes:
         mode = classes["controller"].mode
         if mode not in COMMANDS:
-            problems.append(f"controller.type: command mode '{mode}' {LATER}")
+            problems.append(f"controller.type: unknown command mode '{mode}'. Known: {', '.join(COMMANDS)}")
         readers.insert(0, ("controller", classes["controller"]))
+        if mode in ("joint_position", "end_effector_pose"):
+            if robot and not (robot.fixed_base and robot.position_gain and min(robot.velocity_gain) > 0 and (robot.end_effector or mode == "joint_position")):
+                problems.append(f"controller.type: commands {mode}. That needs an arm with a fixed base, a position_gain, a velocity_gain above 0 and, for poses, an end effector. '{section.type}' lacks one of them")
+            mode = "joint_velocity" if raw.get("filters") else "joint_position"  # filters get the speed that leads there
+        elif section and section.position_gain is not None:
+            problems.append(f"robot.position_gain: has no effect here, because the controller commands {mode}")
         for where, found in readers[1:]:
             if mode not in found.accepts:
                 problems.append(f"{where}.type: accepts {' or '.join(found.accepts)}, but gets {mode}")

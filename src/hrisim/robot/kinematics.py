@@ -1,5 +1,7 @@
 """From joint positions to end-effector poses and back, for all environments at once."""
 
+import math
+
 import newton
 import torch
 import warp as wp
@@ -9,6 +11,7 @@ from hrisim.gpu import recorded
 from hrisim.robot.model import add_robot, places
 
 ROUNDS = 2  # improvements per control step; a new target takes about 10 steps to settle
+NEAR, ALIKE = 0.01, 0.05  # meters and radians. Further away, a commanded pose counts as missed
 
 
 class ForwardKinematics:
@@ -61,3 +64,23 @@ class InverseKinematics:
         self.position[:], self.orientation[:] = position, orientation
         self.work()
         return self.q[:, self.at]
+
+
+class PoseFollower:
+    """Turns commanded end-effector poses into joint positions within the robot's limits."""
+
+    def __init__(self, robot, num_envs, device):
+        self.inverse, self.forward = InverseKinematics(robot, num_envs, device), ForwardKinematics(robot, num_envs, device)
+        self.lower, self.upper = (torch.tensor(v, device=self.inverse.q.device) for v in (robot.lower, robot.upper))
+
+    def __call__(self, pose, starting, robot):
+        """pose: position, then orientation (N x 7). robot: the observation group. Returns joint positions, which poses are none, and which were missed."""
+        broken = ~torch.isfinite(pose).all(1) | (pose[:, 3:].norm(dim=1) < 1e-6)
+        # Without this, one bad number would stay in the inverse kinematics, which goes on from its last solution.
+        pose = torch.where(broken[:, None], torch.cat([robot.ee_position, robot.ee_orientation], 1), pose)
+        position, orientation = pose[:, :3], torch.nn.functional.normalize(pose[:, 3:])
+        self.inverse.restart(starting, robot.joint_position)
+        joints = self.inverse.improve(position, orientation).clamp(self.lower, self.upper)
+        found, turned = self.forward(joints)
+        missed = ((found - position).norm(dim=1) > NEAR) | ((turned * orientation).sum(1).abs() < math.cos(ALIKE / 2))
+        return joints, broken, missed

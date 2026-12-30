@@ -10,7 +10,7 @@ wp.set_module_options({"enable_backward": False})  # no gradients needed, so it 
 RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 VALUES = (
     "draws", "duration_s", "violated_share", "min_clearance_m", "speed_in_violation_mps", "min_separation_m", "speed_near_human_mps",
-    "collision_s", "path_length_m", "effort_n2m2s", "energy_j", "rms_jerk_mps3", "clamped_steps", "filtered_steps", "no_safe_command_steps", "protective_stops",
+    "collision_s", "path_length_m", "effort_n2m2s", "energy_j", "rms_jerk_mps3", "clamped_steps", "missed_pose_steps", "filtered_steps", "no_safe_command_steps", "protective_stops",
 )  # fmt: skip
 
 
@@ -87,7 +87,7 @@ class Metrics:
         self.held_wp = wp.zeros(num_envs, dtype=bool, device=device)
         self.held = wp.to_torch(self.held_wp)
         zeros = lambda *size, dtype=torch.float32: torch.zeros(num_envs, *size, device=self.held.device, dtype=dtype)
-        self.steps, self.clamped, self.filtered, self.no_safe = (zeros(dtype=torch.long) for _ in range(4))
+        self.steps, self.clamped, self.missed, self.filtered, self.no_safe = (zeros(dtype=torch.long) for _ in range(5))
         self.velocity, self.acceleration, self.jerk = zeros(3), zeros(3), zeros()
         # One place for every episode that can count, filled in as episodes end. Extra episodes have no place.
         self.kept = zeros(most, len(self.names)), torch.full((num_envs, most), -1, dtype=torch.long, device=self.held.device), zeros(most, slots, dtype=torch.bool)
@@ -103,7 +103,7 @@ class Metrics:
             mask = starting if total.dim() == 1 else starting[:, None]
             total.masked_fill_(mask, NOT_VALID if name in ("now", "low", "near", "window", "window_near") else 0)
         self.totals["last"][:] = torch.where(starting[:, None], self.physics.body_q[:, self.main, :3], self.totals["last"])
-        for value in (self.steps, self.clamped, self.filtered, self.no_safe, self.velocity, self.acceleration, self.jerk):
+        for value in (self.steps, self.clamped, self.missed, self.filtered, self.no_safe, self.velocity, self.acceleration, self.jerk):
             value.masked_fill_(starting if value.dim() == 1 else starting[:, None], 0)
 
     def count(self, clearance):
@@ -112,7 +112,7 @@ class Metrics:
         wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.main, p.torque_wp,
                   p.qd_all_wp, p.next_qd_wp, self.touching, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
 
-    def count_step(self, clamped, filtered, no_safe):
+    def count_step(self, clamped, missed, filtered, no_safe):
         """After every control step."""
         going = ~self.held
         velocity = self.physics.body_qd[:, self.main, :3]
@@ -121,7 +121,7 @@ class Metrics:
         self.jerk += torch.where(going & (self.steps >= 1), jerk, 0)
         self.velocity[:], self.acceleration[:] = velocity, acceleration
         self.steps += going
-        for total, happened in ((self.clamped, clamped), (self.filtered, filtered), (self.no_safe, no_safe)):
+        for total, happened in ((self.clamped, clamped), (self.missed, missed), (self.filtered, filtered), (self.no_safe, no_safe)):
             total += happened & going
 
     def finish(self, finished, result, episode, draws, stops, extra=None):
@@ -142,6 +142,7 @@ class Metrics:
             t["energy"] if self.physics.joints else nothing,
             (self.jerk / steps).sqrt(),
             self.clamped.float(),
+            self.missed.float(),
             self.filtered.float(),
             self.no_safe.float(),
             stops.float(),
