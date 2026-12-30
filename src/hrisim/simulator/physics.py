@@ -40,6 +40,17 @@ def _place_human(body: Body, first: int, width: int, joint_q: wp.array(dtype=flo
         joint_q[at + i] = pose[i]
 
 
+@wp.kernel
+def _find_torque(
+    drive: wp.array2d(dtype=float), applied: wp.array2d(dtype=float), before: wp.array2d(dtype=float), after: wp.array2d(dtype=float),
+    gain: wp.array(dtype=float), first: int, torque: wp.array2d(dtype=float),
+):  # fmt: skip
+    """MuJoCo reports the drive's torque for the speed before the step, but the step already counts that the speed changes."""
+    env, joint = wp.tid()
+    j = first + joint
+    torque[env, joint] = drive[env, j] + applied[env, j] - gain[j] * (after[env, j] - before[env, j])
+
+
 def add_human(builder, radius, length):
     """Bodies that follow a given path. They touch nothing, so they are only there to be seen by viewers and cameras."""
     unfelt = newton.ModelBuilder.ShapeConfig(density=0.0, has_shape_collision=False, has_particle_collision=False)
@@ -118,7 +129,8 @@ class Physics:
         self.object_start = torch.zeros_like(self.objects)  # where the task puts them at the next reset
         self.object_start[..., 6] = 1.0
         self.target_velocity_wp, self.qd_wp = (a.reshape((num_envs, -1))[:, self.speeds] for a in (self.control.joint_target_qd, self.state.joint_qd))
-        self.drive_torque = wp.to_torch(self.solver.mjw_data.qfrc_actuator)
+        self.torque_wp = wp.zeros((num_envs, self.joints), dtype=float, device=device)  # what the motors gave during the last step
+        self.torque = wp.to_torch(self.torque_wp)
         self.fingers, self.open = layout.fingers, robot.finger_travel
         self.finger_target = view(self.control.joint_target_q)[:, self.fingers]
         self.finger_target[:] = self.open
@@ -169,6 +181,8 @@ class Physics:
         self.solver.step(self.state, self.next_state, self.control, None, self.dt, observables=self.observables)
         q, qd = (a.reshape((self.n, -1)) for a in (self.next_state.joint_q, self.next_state.joint_qd))
         wp.launch(_find_broken, self.n, inputs=[q, qd, self.speed_limit, self.observables.overflow], outputs=[self.broken_wp], device=self.device)
+        wp.launch(_find_torque, self.torque_wp.shape, inputs=[self.solver.mjw_data.qfrc_actuator, self.applied_wp, self.qd_all_wp, qd, self.model.joint_target_kd,
+                  self.speeds.start], outputs=[self.torque_wp], device=self.device)  # fmt: skip
 
     def advance(self):
         """Make the result of `tick` the current state. Copying keeps all views and recordings valid."""
@@ -190,6 +204,7 @@ class Physics:
             q[:, :2], q[:, 2], q[:, 5], q[:, 6] = base[:, :2], base[:, 3], (base[:, 2] / 2).sin(), (base[:, 2] / 2).cos()
         self.q[:] = torch.where(starting[:, None], q, self.q)
         self.qd.masked_fill_(starting[:, None], 0.0)
+        self.torque.masked_fill_(starting[:, None], 0.0)
         self.finger_target.masked_fill_(starting[:, None], self.open)
         if objects is not None:
             self.objects[:] = torch.where(starting[:, None, None], objects, self.objects)

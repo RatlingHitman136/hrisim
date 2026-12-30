@@ -31,7 +31,7 @@ The observation is everything a controller or filter may know at one control ste
 | Field | Shape | Meaning |
 | --- | --- | --- |
 | `joint_position`, `joint_velocity` | N × J | Measured joint state |
-| `joint_torque` | N × J | Torque applied during the last physics step |
+| `joint_torque` | N × J | Torque that the motors gave during the last physics step. 0 at the start of an episode |
 | `base_position`, `base_orientation` | N × 3, N × 4 | Pose of the base, the first body of the robot |
 | `base_linear_velocity`, `base_angular_velocity` | N × 3 | Its velocity |
 | `ee_position` | N × 3 | End-effector position |

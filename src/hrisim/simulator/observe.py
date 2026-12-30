@@ -40,8 +40,7 @@ class RobotGroup(SimpleNamespace):
 
     @property
     def joint_torque(self):
-        joints = self._physics.speeds
-        return self._physics.drive_torque[:, joints] + self._physics.applied[:, joints]
+        return self._physics.torque
 
     @property
     def gripper_opening(self):

@@ -36,8 +36,8 @@ class Totals:
 @wp.kernel
 def _count(
     held: wp.array(dtype=bool), clearance: wp.array3d(dtype=float), body_q: wp.array2d(dtype=wp.transform),
-    body_qd: wp.array2d(dtype=wp.spatial_vector), main: int, drive: wp.array2d(dtype=float), gravity: wp.array2d(dtype=float),
-    before: wp.array2d(dtype=float), after: wp.array2d(dtype=float), gain: wp.array(dtype=float), touching: wp.array(dtype=int), first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
+    body_qd: wp.array2d(dtype=wp.spatial_vector), main: int, torque: wp.array2d(dtype=float),
+    before: wp.array2d(dtype=float), after: wp.array2d(dtype=float), touching: wp.array(dtype=int), first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
 ):  # fmt: skip
     env = wp.tid()
     if held[env]:
@@ -62,12 +62,9 @@ def _count(
     here = wp.transform_get_translation(body_q[env, main])
     totals.path[env] += wp.length(here - totals.last[env])
     totals.last[env] = here
-    for j in range(first, first + joints):
-        torque = drive[env, j] + gravity[env, j]
-        # MuJoCo reports the drive's torque for the speed before the step, but the step already counts that the speed changes.
-        torque -= gain[j] * (after[env, j] - before[env, j])
-        totals.effort[env] += torque * torque * dt
-        totals.energy[env] += wp.abs(torque * 0.5 * (before[env, j] + after[env, j])) * dt
+    for j in range(joints):
+        totals.effort[env] += torque[env, j] * torque[env, j] * dt
+        totals.energy[env] += wp.abs(torque[env, j] * 0.5 * (before[env, first + j] + after[env, first + j])) * dt
     totals.touched[env] += touching[env]
     totals.tick[env] += 1
 
@@ -112,8 +109,8 @@ class Metrics:
     def count(self, clearance):
         """After every physics step, inside the recorded loop."""
         p = self.physics
-        wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.main, p.solver.mjw_data.qfrc_actuator,
-                  p.applied_wp, p.qd_all_wp, p.next_qd_wp, p.model.joint_target_kd, self.touching, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
+        wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.main, p.torque_wp,
+                  p.qd_all_wp, p.next_qd_wp, self.touching, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
 
     def count_step(self, clamped, filtered, no_safe):
         """After every control step."""

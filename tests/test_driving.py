@@ -124,6 +124,18 @@ def test_energy_and_effort_are_what_it_takes_to_get_going(device):
     assert value(sim, "collision_s").isnan().all() and measure(sim.metrics)["collision_rate"]["value"] is None, "no obstacles, so no such value"
 
 
+def test_a_controller_sees_the_torque_that_the_motors_give(device):
+    """While the cart gets faster, MuJoCo's own number is a fifth too high."""
+    sim = drive(device, 1.0)
+    steps(sim, 30)
+    torque = (22.2 + 2 * (0.02 + 0.0032) / 0.08**2) * 1.5 * 0.08 / 2
+    seen = sim.robot_view.joint_torque
+    assert seen.shape == (8, 2) and torch.allclose(seen, torch.full((8, 2), torque, device=device), rtol=0.03), f"{seen}, expected {torque}"
+    sim.ended[0] = True
+    sim.reset()
+    assert (seen[0] == 0).all() and (seen[1:] != 0).all(), "a new episode does not begin with the old torque"
+
+
 def test_tipping_over_is_a_failure(device):
     sim = drive(device, run={"num_envs": 4, "episodes_per_env": 1, "episode_length_s": 0.3})
     sim.step()

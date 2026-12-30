@@ -89,9 +89,9 @@ What was learned:
 - **Carts that do not arrive mostly have the shelf in their way.** With the filter 70% arrive within 20 s, without it 78%. `drive_to` goes straight and plans no way around, and the filter only keeps it from getting too close.
 - **Moving the camera along spoils the mouse.** While the cart drove, the view turned by a third of what it should and did not zoom at all. Now the drawn scene moves and the camera stays.
 
-Still open:
+Corrected later:
 
-- **The torque of a joint is reported too high while it speeds up.** The physics engine takes it from before the step. `energy_j` corrects this, and since step 5 `effort_n2m2s` does too, see [metrics](../interfaces/metrics.md). `robot.joint_torque` does not yet.
+- **The torque of a joint was reported too high while it sped up.** The physics engine takes it from before the step. `energy_j` always corrected this, `effort_n2m2s` does since step 5, see [metrics](../interfaces/metrics.md), and `robot.joint_torque` since 2026-12-30. For the cart it was 21% too high.
 
 ## Step 4: drones
 
