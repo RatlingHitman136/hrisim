@@ -6,7 +6,7 @@ A GPU-parallel simulator for testing how robots behave around zones they must no
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/) and an NVIDIA GPU on Linux or WSL2.
+You need [uv](https://docs.astral.sh/uv/) on Linux or WSL2, and an NVIDIA GPU for full speed. [Without one](#without-an-nvidia-gpu), everything runs on the CPU.
 
 ```sh
 uv run hrisim serve                                  # the website, at http://localhost:8000
@@ -21,7 +21,7 @@ uv run hrisim run examples/walker_filter.yaml        # the same with a robot dog
 uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run
 uv run hrisim resume runs/<folder>                   # go on with a run that was stopped or crashed
 uv run pytest                                        # all tests, also without a GPU
-uv run pytest -n 6                                   # the same on six CPU cores, which takes about 9 GB of memory
+uv run pytest -n 6                                   # the same on six CPU cores, which takes about 10 GB of memory
 ```
 
 The [quick start](docs/quick-start.md) goes through this step by step, up to your own controller.

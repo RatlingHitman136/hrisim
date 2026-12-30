@@ -12,7 +12,7 @@ from conftest import WALL, make_config, raw_config
 from hrisim import cli
 from hrisim import config as configs
 from hrisim.robot import controllers
-from hrisim.runs import results
+from hrisim.runs import results, runner
 from hrisim.runs.folders import read_json
 from hrisim.simulator import statistics
 from hrisim.simulator.loop import Simulation, SimulationError
@@ -149,6 +149,30 @@ def test_command_line(tmp_path, capsys, device):
     assert cli.main(["run", str(tmp_path / "missing.yaml")]) == 1
     assert cli.main(["run", str(good), "--device", device]) == 0
     assert "Success rate" in capsys.readouterr().out and len(list((tmp_path / "runs").glob("test-*/episodes.csv"))) == 1
+
+
+def test_the_gpu_is_used_if_there_is_one(tmp_path, capsys, monkeypatch):
+    """The website gives no device either."""
+    import warp
+    import yaml
+
+    file, used = tmp_path / "run.yaml", []
+    file.write_text(yaml.safe_dump(raw_config()))
+
+    def fake(config, source, device, *rest):
+        used.append(device)
+        raise SimulationError("enough")
+
+    monkeypatch.setattr(runner, "run", fake)
+    for gpu in (True, False):
+        monkeypatch.setattr(warp, "is_cuda_available", lambda: gpu)
+        for given in ([], ["--device", "cpu"], ["--device", "cuda:0"]):
+            assert cli.main(["run", str(file), *given]) == 1
+    assert used == ["cuda:0", "cpu", "cuda:0", "cpu", "cpu"], "a GPU that was asked for but is not there is an error"
+    said = capsys.readouterr()
+    assert said.out.count("so this runs on the CPU") == 1 and said.err.count("Use --device cpu") == 1
+    monkeypatch.setattr(warp, "is_cuda_available", lambda: True)
+    assert cli.main(["run", str(file), "--processes", "2"]) == 1 and "needs --device cpu" in capsys.readouterr().err
 
 
 def test_a_run_split_between_processes_has_the_same_episodes(tmp_path, monkeypatch):

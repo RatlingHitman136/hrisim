@@ -61,9 +61,9 @@ def main(arguments=None):
         own = "make your own controller, task, filter, zone behavior or robot known under its class name. Can be repeated"
         command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
         if name != "check":
-            command.add_argument("--device", default="cuda:0", help="cuda:0 (default), or cpu, which is very slow")
+            command.add_argument("--device", help="cuda:0 or cpu, which is much slower. Otherwise the GPU if there is one")
         if name == "run":
-            command.add_argument("--processes", type=int, default=1, help="how many share the work with --device cpu. Such a run cannot be watched, changed or resumed")
+            command.add_argument("--processes", type=int, default=1, help="how many share the work on the CPU. Such a run cannot be watched, changed or resumed")
     command.add_argument("--folder", help=argparse.SUPPRESS)  # used by the website server, which makes the folder itself
     command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
     command.add_argument("folder")
@@ -109,6 +109,10 @@ def main(arguments=None):
     from hrisim.simulator.loop import SimulationError
     from hrisim.runs.runner import run
 
+    if not options.device:
+        options.device = "cuda:0" if wp.is_cuda_available() else "cpu"
+        if options.device == "cpu":
+            print("No NVIDIA GPU found, so this runs on the CPU, which is much slower.", flush=True)
     if "cuda" in options.device and not wp.is_cuda_available():
         print("No NVIDIA GPU found. Use --device cpu for a small, slow test.", file=sys.stderr)
         return 1

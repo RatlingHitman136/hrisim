@@ -71,3 +71,4 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2026-12-26 | `effort_n2m2s` counts the torque that the motors really gave, like `energy_j` | It was 5 to 12% too high for the arm. Older runs keep their values |
 | 2026-12-30 | On the CPU, a run can be split between processes, not threads | Warp uses one core there, and MuJoCo Warp's kernels add up shared counters in a way that is only safe with one thread. Environments do not depend on each other, so each process gets some of them |
 | 2026-12-30 | *For now,* a split run cannot be watched, changed or resumed, so it has to be asked for | These parts work on one simulation in one process. Without them, splitting takes about a hundred lines |
+| 2026-12-30 | Without `--device`, a run uses the GPU if there is one and otherwise the CPU, and says so | The website starts runs too, and failed on computers without a GPU. Asking for a GPU that is not there is still an error |

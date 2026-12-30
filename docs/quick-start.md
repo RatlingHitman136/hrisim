@@ -4,7 +4,7 @@ From nothing to your own controller next to a simulated person. The steps take a
 
 ## 1. Install
 
-You need Linux or Windows with WSL2, an NVIDIA GPU with a current driver, `git` and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+You need Linux or Windows with WSL2, `git` and [uv](https://docs.astral.sh/uv/getting-started/installation/). An NVIDIA GPU with a current driver makes it fast. Without one everything runs on the CPU, so use [smaller runs](../README.md#without-an-nvidia-gpu).
 
 ```sh
 git clone https://github.com/RatlingHitman136/hrisim.git
