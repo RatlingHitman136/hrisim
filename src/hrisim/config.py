@@ -227,6 +227,7 @@ SECTIONS = {
     "monitor": Monitor, "physics": PhysicsSection, "output": Output,
 }  # fmt: skip
 REQUIRED = ("run", "robot", "task", "controller")
+allowed = []  # what `allow` was called with, for the processes of a run that is split
 
 
 @dataclass
@@ -353,6 +354,7 @@ def allow(name):
         known, short = importlib.import_module(package).BUILT_IN, name.partition(":")[2]
         if known.setdefault(short, found) is not found:
             raise ValueError(f"there is already a {kind} named '{short}'")
+        allowed.append(name)
         return
     raise ValueError(problems[0] if problems[0].startswith("cannot load") else f"'{name}' is not a task, controller, filter, zone behavior or robot")
 

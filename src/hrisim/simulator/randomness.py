@@ -9,9 +9,9 @@ ROBOT, ZONES, TASK, HUMAN = range(4)  # separate streams, so adding a zone does 
 
 
 @wp.kernel
-def _fill(seed: int, column_offset: int, episode: wp.array(dtype=int), draw: wp.array(dtype=int), out: wp.array2d(dtype=float)):
+def _fill(seed: int, first: int, column_offset: int, episode: wp.array(dtype=int), draw: wp.array(dtype=int), out: wp.array2d(dtype=float)):
     env, column = wp.tid()
-    state = wp.rand_init(seed, env)
+    state = wp.rand_init(seed, first + env)
     state = wp.rand_init(int(state), episode[env])
     state = wp.rand_init(int(state), draw[env])
     state = wp.rand_init(int(state), column_offset + column)
@@ -21,8 +21,9 @@ def _fill(seed: int, column_offset: int, episode: wp.array(dtype=int), draw: wp.
 class Draws:
     """Random numbers for the start that is being prepared: episode number and draw number per environment."""
 
-    def __init__(self, seed, episode, draw):
-        self.seed, self.device = seed, episode.device
+    def __init__(self, seed, episode, draw, first=0):
+        """first: number of the first environment, if this is only a part of a run."""
+        self.seed, self.first, self.device = seed, first, episode.device
         self.episode, self.draw = wp.from_torch(episode), wp.from_torch(draw)
 
     def stream(self, number):
@@ -30,7 +31,7 @@ class Draws:
 
     def fill(self, offset, count):
         out = torch.empty(len(self.episode), count, device=self.device)
-        wp.launch(_fill, out.shape, inputs=[self.seed, offset, self.episode, self.draw], outputs=[wp.from_torch(out)], device=self.episode.device)
+        wp.launch(_fill, out.shape, inputs=[self.seed, self.first, offset, self.episode, self.draw], outputs=[wp.from_torch(out)], device=self.episode.device)
         return out
 
 

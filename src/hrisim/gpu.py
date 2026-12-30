@@ -1,12 +1,10 @@
-"""A small helper for GPU work, used on both sides."""
+"""A small helper for work in Warp, used on both sides."""
 
 import warp as wp
 
 
 def recorded(function, device):
-    """Record a function's GPU work once, so that repeating it costs a single call. On the CPU it just runs."""
-    if not wp.get_device(device).is_cuda:
-        return function
+    """Record a function's work once, so that repeating it costs a single call. On the CPU too, where Python would take longer than the work."""
     with wp.ScopedCapture(device=device) as capture:
         function()
     replay = lambda: wp.capture_launch(capture.graph)

@@ -21,6 +21,7 @@ uv run hrisim run examples/walker_filter.yaml        # the same with a robot dog
 uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run
 uv run hrisim resume runs/<folder>                   # go on with a run that was stopped or crashed
 uv run pytest                                        # all tests, also without a GPU
+uv run pytest -n 6                                   # the same on six CPU cores, which takes about 9 GB of memory
 ```
 
 The [quick start](docs/quick-start.md) goes through this step by step, up to your own controller.
@@ -78,6 +79,16 @@ Physics comes from [Newton](https://github.com/newton-physics/newton) with the M
 ## Requirements
 
 An NVIDIA GPU is needed for full speed. Development targets an RTX 4070 Super with 12 GB of memory, on Linux or Windows with WSL2.
+
+### Without an NVIDIA GPU
+
+The examples are made for a GPU, so make `num_envs` and `episodes_per_env` in a copy smaller. A run uses one CPU core. With `--processes` it uses more:
+
+```sh
+uv run hrisim run my_run.yaml --device cpu --processes 8
+```
+
+With 256 robot dogs, eight processes were 4.2 times as fast as one on a laptop with 16 cores. Each took about 0.65 GB of memory, and more environments need more. Such a run gives the same episodes, but you cannot watch, change or resume it.
 
 ## Documentation
 

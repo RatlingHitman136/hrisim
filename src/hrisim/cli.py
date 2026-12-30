@@ -62,6 +62,8 @@ def main(arguments=None):
         command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
         if name != "check":
             command.add_argument("--device", default="cuda:0", help="cuda:0 (default), or cpu, which is very slow")
+        if name == "run":
+            command.add_argument("--processes", type=int, default=1, help="how many share the work with --device cpu. Such a run cannot be watched, changed or resumed")
     command.add_argument("--folder", help=argparse.SUPPRESS)  # used by the website server, which makes the folder itself
     command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
     command.add_argument("folder")
@@ -110,8 +112,12 @@ def main(arguments=None):
     if "cuda" in options.device and not wp.is_cuda_available():
         print("No NVIDIA GPU found. Use --device cpu for a small, slow test.", file=sys.stderr)
         return 1
+    processes = options.processes if options.command == "run" else 1
+    if processes > 1 and ("cuda" in options.device or config.run.target_precision):
+        print("--processes needs --device cpu, and a config without run.target_precision.", file=sys.stderr)
+        return 1
     try:
-        folder, summary = run(config, options.file, options.device, lambda text: print(text, flush=True), options.folder, options.command == "resume")
+        folder, summary = run(config, options.file, options.device, lambda text: print(text, flush=True), options.folder, options.command == "resume", processes)
     except CannotResume as error:
         print(f"Cannot resume: {error}", file=sys.stderr)
         return 1

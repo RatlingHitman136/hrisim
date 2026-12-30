@@ -10,7 +10,10 @@ import torch
 from conftest import WALL, make_config, raw_config
 
 from hrisim import cli
+from hrisim import config as configs
+from hrisim.robot import controllers
 from hrisim.runs import results
+from hrisim.runs.folders import read_json
 from hrisim.simulator import statistics
 from hrisim.simulator.loop import Simulation, SimulationError
 from hrisim.simulator.metrics import VALUES
@@ -146,6 +149,32 @@ def test_command_line(tmp_path, capsys, device):
     assert cli.main(["run", str(tmp_path / "missing.yaml")]) == 1
     assert cli.main(["run", str(good), "--device", device]) == 0
     assert "Success rate" in capsys.readouterr().out and len(list((tmp_path / "runs").glob("test-*/episodes.csv"))) == 1
+
+
+def test_a_run_split_between_processes_has_the_same_episodes(tmp_path, monkeypatch):
+    """Also with a controller of your own, known by its short name, and with parts of different size."""
+    monkeypatch.setattr(controllers, "BUILT_IN", dict(controllers.BUILT_IN))
+    monkeypatch.setattr(configs, "allowed", [])
+    configs.allow("helpers:Homes")
+    near = {**WALL, "position": [0.6, {"min": 0.3, "max": 0.4}, 0.2]}
+    config = make_config(run={"num_envs": 5, "episode_length_s": 0.5}, controller={"type": "Homes"}, zones={"items": [near]}, output={"folder": str(tmp_path)})
+    runs = [run(config, device="cpu", processes=processes)[0] for processes in (1, 2)]
+    (whole, one), (split, two) = map(read, runs)
+    assert [(r["environment"], r["episode"], r["result"], r["draws"]) for r in whole] == [(r["environment"], r["episode"], r["result"], r["draws"]) for r in split]
+    assert len({r["min_clearance_m"] for r in split}) == len(split) == 10, "every environment has its own starts"
+    for a, b in zip(whole, split):
+        assert float(a["min_clearance_m"]) == pytest.approx(float(b["min_clearance_m"]), abs=1e-3)
+    assert one["episodes"] == two["episodes"] and one["zones"] == two["zones"] and read_json(runs[1] / "status.json")["state"] == "finished"
+
+
+def test_an_error_in_one_process_ends_the_whole_run(tmp_path):
+    trap = {"name": "trap", "shape": {"type": "sphere", "radius": 2}}
+    config = make_config(run={"num_envs": 2}, zones={"items": [trap]}, output={"folder": str(tmp_path)})
+    with pytest.raises(SimulationError, match="environment [01]: no fair start.*'trap'"):
+        run(config, device="cpu", processes=2)
+    assert read_json(next(tmp_path.glob("test-*")) / "status.json")["state"] == "failed"
+    with pytest.raises(ValueError, match="only a new run on the CPU"):
+        run(config, device="cuda:0", processes=2)
 
 
 @pytest.mark.gpu

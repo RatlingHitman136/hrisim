@@ -81,7 +81,7 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 
 ### Rules
 
-- **The fast loop never waits for the CPU.** Its steps between two decisions can then be recorded once and replayed as a single GPU call.
+- **The fast loop never waits for the CPU.** Its steps between two decisions can then be recorded once and replayed as a single call, on the GPU and on the CPU.
 - **Every value has one owner.** All sections can read the shared state on the GPU, but only one may write each value.
 - **Changes from outside wait in a queue.** Zone edits, stop requests and opening another environment take effect at the start of the next control step.
 - **Newton stays inside.** Sections may use Newton, Warp or MuJoCo types between themselves, but never pass them to user code.

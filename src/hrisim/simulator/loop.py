@@ -30,11 +30,12 @@ class SimulationError(Exception):
 
 
 class Simulation:
-    def __init__(self, config, device="cuda:0"):
+    def __init__(self, config, device="cuda:0", first=0):
+        """first: number of the first environment, if this is only a part of a run."""
         if wp.get_device(device).is_cuda:
             # One stream for both libraries. Otherwise a replay could start before PyTorch has written the command.
             torch.cuda.set_stream(wp.stream_to_torch(wp.get_stream(device)))
-        self.config, self.device, n = config, torch.device(device), config.run.num_envs
+        self.config, self.device, self.first, n = config, torch.device(device), first, config.run.num_envs
         self.robot = config.robot_description
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
         self.human = Human(config.human, n, self.dt, device) if config.human else None
@@ -79,7 +80,7 @@ class Simulation:
         self.episode, self.draw = zeros(torch.int32), zeros(torch.int32)
         self.ended = torch.ones(n, device=self.device, dtype=torch.bool)  # the first step starts everyone
         self.rejected = zeros(torch.long)
-        self.draws = randomness.Draws(config.run.seed, self.episode, self.draw)
+        self.draws = randomness.Draws(config.run.seed, self.episode, self.draw, self.first)
         self.start_joints = torch.tensor(config.robot.start_joints or self.robot.home, device=self.device)
         self.lower, self.upper = (torch.tensor(v, device=self.device) for v in (self.robot.lower, self.robot.upper))
         if not self.robot.fixed_base:
@@ -272,7 +273,7 @@ class Simulation:
 
     def explain_unfair_start(self):
         env = int(self.draw.argmax())
-        where = f"environment {env}: no fair start in {MOST_DRAWS} random draws. "
+        where = f"environment {self.first + env}: no fair start in {MOST_DRAWS} random draws. "
         if (slot := int(self.zones.blocked[env])) >= 0:
             return where + f"The goal or an object lies inside the keep-out zone '{self.zones.names[slot]}'"
         if self.solid and int(self.solid.blocked[env]) >= 0:
