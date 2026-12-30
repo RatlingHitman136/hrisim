@@ -125,7 +125,7 @@ Ctrl+C stops a run after its current step and keeps its finished episodes. Go on
 uv run hrisim resume runs/back-off-20261220-180000
 ```
 
-While a run goes on, it saves its finished episodes every 10 minutes. On the CPU, `--processes` may be another number than before.
+While a run goes on, it saves its finished episodes every 10 minutes. `--processes` may be another number than before.
 
 ## Where to go next
 

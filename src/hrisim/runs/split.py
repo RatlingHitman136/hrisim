@@ -1,4 +1,4 @@
-"""Splits a simulation between processes, because Warp uses only one core on the CPU. Each one simulates some of the environments."""
+"""Splits a simulation between processes. Each one simulates some of the environments. On the CPU, where Warp uses only one core, that is much faster."""
 
 import multiprocessing
 import pickle
@@ -32,14 +32,14 @@ def state(sim):
 
 
 class Split:
-    """Looks like one `Simulation` to a run and everything that shows or saves it. The state is in memory that all processes share.
+    """Looks like one `Simulation` to a run and everything that shows or saves it. The state is in memory that all processes share, on the CPU also when they simulate on a GPU.
 
     They take every step together. So between two steps nothing changes, and zone changes reach all environments at the same time.
     """
 
     done = Simulation.done
 
-    def __init__(self, config, processes):
+    def __init__(self, config, processes, device="cpu"):
         wp.init()  # no simulation does it here
         self.config, n = config, config.run.num_envs
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
@@ -51,7 +51,7 @@ class Split:
                 raw = config.resolved()
                 raw["run"]["num_envs"], raw["output"]["record_env"] = end - first, None
                 ours, theirs = spawn.Pipe()
-                process = spawn.Process(target=_part, args=(theirs, raw, first, list(configs.allowed)), daemon=True)
+                process = spawn.Process(target=_part, args=(theirs, raw, first, device, list(configs.allowed)), daemon=True)
                 process.start()
                 theirs.close()  # so that `ours` notices when the process is gone
                 self.parts.append((ours, process))
@@ -129,7 +129,7 @@ class _Metrics(SimpleNamespace):
     count_rounds = Metrics.count_rounds
 
 
-def _part(pipe, raw, first, allowed):
+def _part(pipe, raw, first, device, allowed):
     """One process. first: the number of its first environment in the whole run."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C reaches every process, but the run decides what happens then
     wp.config.log_level = wp.LOG_WARNING
@@ -142,7 +142,7 @@ def _part(pipe, raw, first, allowed):
             config, problems = configs.check(raw)
             if problems:
                 raise configs.ConfigError(problems)
-            sim, shared = Simulation(config, "cpu", first), {}
+            sim, shared = Simulation(config, device, first), {}
             pipe.send({"state": {name: (tuple(t.shape), t.dtype) for name, t in state(sim).items()}, "body_names": sim.physics.body_names, "names": sim.zones.names,
                        "attached": sim.zones.attached, "metrics": sim.metrics.names, "main": sim.metrics.main})  # fmt: skip
         except Exception as error:

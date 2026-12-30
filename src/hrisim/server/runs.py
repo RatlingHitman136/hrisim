@@ -122,7 +122,7 @@ class Runs:
         }  # fmt: skip
 
     def add(self, text, processes=1):
-        """Check a config and put it in the queue. processes: how many share the work on the CPU. Returns the id of the run. Raises ConfigError."""
+        """Check a config and put it in the queue. processes: how many share the work. Returns the id of the run. Raises ConfigError."""
         try:
             raw = yaml.safe_load(text)
         except (yaml.YAMLError, RecursionError) as error:

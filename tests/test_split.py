@@ -28,23 +28,24 @@ PERSON = {"type": "scripted", "motion": "reach", "speed": 1, "height": {"min": 1
 
 
 @pytest.fixture
-def both():
+def both(device):
     """The same simulation whole, and split into parts of 1, 2 and 2 environments."""
     zones = {"items": [NEAR, {"name": "person", "attach_to": "human"}]}
     config = make_config(run={"num_envs": 5, "episode_length_s": 0.2}, zones=zones, human=PERSON)
-    whole, split = Simulation(config, "cpu"), Split(config, 3)
+    whole, split = Simulation(config, device), Split(config, 3, device)
     yield whole, split
     split.close()
 
 
 def alike(whole, split):
     for env in range(5):
-        a, b = (Frames(sim).pack(env) for sim in (whole, split))
+        a, b = (Frames(sim).pack(env).cpu() for sim in (whole, split))
         assert torch.allclose(a, b, atol=1e-4), env
+    same = lambda read, **near: torch.allclose(read(whole).float().cpu(), read(split).float().cpu(), **near)
     for name in ("window", "window_near", "violated", "tick"):
-        assert torch.allclose(whole.metrics.totals[name], split.metrics.totals[name], atol=1e-4), name
-    assert torch.allclose(whole.task.goal()[0], split.task.goal()[0]) and torch.equal(whole.episode, split.episode)
-    assert torch.allclose(whole.physics.body_qd, split.physics.body_qd, atol=1e-3) and torch.equal(whole.metrics.held, split.metrics.held)
+        assert same(lambda sim: sim.metrics.totals[name], atol=1e-4), name
+    assert same(lambda sim: sim.task.goal()[0]) and same(lambda sim: sim.episode) and same(lambda sim: sim.metrics.held)
+    assert same(lambda sim: sim.physics.body_qd, atol=1e-3)
 
 
 def test_a_split_simulation_shows_the_same_as_a_whole_one(both):
@@ -54,7 +55,7 @@ def test_a_split_simulation_shows_the_same_as_a_whole_one(both):
             sim.step()
         if step in (0, 10, 24):
             alike(*both)
-    assert (both[1].episode == 1).all() and torch.equal(both[0].metrics.result, both[1].metrics.result)
+    assert (both[1].episode == 1).all() and torch.equal(both[0].metrics.result.cpu(), both[1].metrics.result)
     for sim in both:  # the live view has shown the smallest value, and starts to look for it again
         sim.metrics.totals["window"][3] = 1000.0
         sim.step()
@@ -85,19 +86,19 @@ def test_zone_changes_reach_the_right_environments(both):
     split.step()
 
 
-def test_a_split_run_is_watched_stopped_and_goes_on_with_other_processes(tmp_path, monkeypatch):
+def test_a_split_run_is_watched_stopped_and_goes_on_with_other_processes(tmp_path, monkeypatch, device):
     config = make_config(run={"num_envs": 6, "episodes_per_env": 3, "episode_length_s": 1}, zones={"items": [NEAR]}, output={"folder": str(tmp_path / "runs"), "record_env": 4})
-    whole, summary = runner.run(config, device="cpu")
+    whole, summary = runner.run(config, device=device)
     watcher = Watcher(tmp_path / "split", [{"open": 5}])
     config.output.folder = str(tmp_path / "split")
     with stop_after(monkeypatch, 1.5):
-        folder, part = runner.run(config, device="cpu", processes=3)
+        folder, part = runner.run(config, device=device, processes=3)
     config.output.folder = str(tmp_path / "runs")
     assert read_json(folder / "status.json")["state"] == "stopped" and 6 <= part["episodes"]["total"] < 18 and (folder / FILE).exists()
     assert watcher.messages["env"]["env"] == 5 and len(watcher.messages["grid"]["now"]) == 6 and watcher.messages["zones"]["env"] == 5
     kept = rows(folder)
     config.output.folder = str(tmp_path / "split")
-    folder, resumed = runner.run(config, device="cpu", folder=folder, resume=True, processes=2)
+    folder, resumed = runner.run(config, device=device, folder=folder, resume=True, processes=2)
     same_episodes(rows(whole), rows(folder))
     assert all(row in rows(folder) for row in kept) and resumed["episodes"] == summary["episodes"]
     frames = np.load(folder / "replay.npz")["frames"]
@@ -105,32 +106,32 @@ def test_a_split_run_is_watched_stopped_and_goes_on_with_other_processes(tmp_pat
     assert abs(len(frames) * 0.05 - sum(float(r["duration_s"]) for r in rows(folder) if r["environment"] == "4")) < 0.3
 
 
-def test_a_run_with_changed_zones_keeps_its_episodes_when_it_goes_on(tmp_path, monkeypatch):
+def test_a_run_with_changed_zones_keeps_its_episodes_when_it_goes_on(tmp_path, monkeypatch, device):
     """The changes are made again after the finished episodes were put back."""
     config = make_config(run={"num_envs": 4, "episodes_per_env": 3, "episode_length_s": 0.5}, zones={"items": [WALL]}, output={"folder": str(tmp_path)})
     with stop_after(monkeypatch, 0.8, {"action": "set", "zone": "wall", "margin": 0.02}):
-        folder, part = runner.run(config, device="cpu", processes=2)
+        folder, part = runner.run(config, device=device, processes=2)
     kept = rows(folder)
     assert len(kept) == part["episodes"]["total"] >= 4 and part["changes"] == 1
     simulated = []
     step = Split.step
     monkeypatch.setattr(Split, "step", lambda self: (step(self), simulated.append(int(self.episode.min()))))
-    folder, summary = runner.run(config, device="cpu", folder=folder, resume=True, processes=2)
+    folder, summary = runner.run(config, device=device, folder=folder, resume=True, processes=2)
     assert simulated[0] >= 1, "finished episodes are not simulated again"
     assert summary["episodes"]["total"] == 12 and summary["edited"] and all(row in rows(folder) for row in kept)
 
 
-def test_a_split_run_goes_on_until_it_is_precise_enough(tmp_path):
+def test_a_split_run_goes_on_until_it_is_precise_enough(tmp_path, device):
     target = {"metric": "success_rate", "half_width": 0.1, "max_rounds": 5}
     config = make_config(run={"episodes_per_env": 1, "episode_length_s": 0.1, "target_precision": target}, controller={"type": "helpers:Still"}, output={"folder": str(tmp_path)})
     watcher = Watcher(tmp_path)
-    folder, summary = runner.run(config, device="cpu", processes=2)
+    folder, summary = runner.run(config, device=device, processes=2)
     assert summary["target_precision"]["rounds"] == 2 and summary["target_precision"]["reached"] and len(rows(folder)) == 16
     time.sleep(0.3)
     assert watcher.messages["grid"]["now"] == [ALL_DONE] * 8
 
 
-def test_a_process_that_is_killed_ends_the_run_with_a_reason(tmp_path, monkeypatch):
+def test_a_process_that_is_killed_ends_the_run_with_a_reason(tmp_path, monkeypatch, device):
     step = Split.step
 
     def losing(self):
@@ -141,16 +142,16 @@ def test_a_process_that_is_killed_ends_the_run_with_a_reason(tmp_path, monkeypat
     monkeypatch.setattr(Split, "step", losing)
     config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path)})
     with pytest.raises(SimulationError, match="one of the processes ended early"):
-        runner.run(config, device="cpu", processes=2)
+        runner.run(config, device=device, processes=2)
     folder = next(tmp_path.glob("test-*"))
     assert len(rows(folder)) == 4 and (folder / FILE).exists(), "what was finished is kept"
     assert read_json(folder / "status.json")["state"] == "failed"
 
 
-def test_an_error_in_your_own_code_is_reported(tmp_path, capfd):
+def test_an_error_in_your_own_code_is_reported(tmp_path, capfd, device):
     config = make_config(run={"num_envs": 2}, controller={"type": "test_split:Broken"}, output={"folder": str(tmp_path)})
     with pytest.raises(ZeroDivisionError):
-        runner.run(config, device="cpu", processes=2)
+        runner.run(config, device=device, processes=2)
     assert "in act" in capfd.readouterr().err, "with the place where it happened"
 
 
@@ -162,11 +163,11 @@ class Broken(Controller):
 
 
 @pytest.mark.parametrize("how", [signal.SIGINT, signal.SIGKILL])
-def test_nothing_is_left_when_a_split_run_is_ended(how, tmp_path):
+def test_nothing_is_left_when_a_split_run_is_ended(how, tmp_path, device):
     """Ctrl+C in a terminal reaches all processes at once. The run stops as usual and can go on, with as many processes as before."""
     raw = raw_config(run={"num_envs": 4, "episodes_per_env": 200, "episode_length_s": 0.3}, output={"folder": str(tmp_path / "runs")}, zones={"items": [WALL]})
     (tmp_path / "run.yaml").write_text(yaml.safe_dump(raw))
-    command = [sys.executable, "-m", "hrisim.cli", "run", str(tmp_path / "run.yaml"), "--device", "cpu", "--processes", "2"]
+    command = [sys.executable, "-m", "hrisim.cli", "run", str(tmp_path / "run.yaml"), "--device", device, "--processes", "2"]
     run = subprocess.Popen(command, cwd=tmp_path, stdout=subprocess.DEVNULL, start_new_session=True)
     status = lambda: next((read_json(p) for p in (tmp_path / "runs").glob("*/status.json")), {})
     until(lambda: status().get("state") == "running" and status().get("episodes_done", 0) > 0)

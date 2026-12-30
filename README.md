@@ -82,13 +82,15 @@ An NVIDIA GPU is needed for full speed. Development targets an RTX 4070 Super wi
 
 ### Without an NVIDIA GPU
 
-The examples are made for a GPU, so make `num_envs` and `episodes_per_env` in a copy smaller. A run uses one CPU core. With `--processes` it uses more:
+The examples are made for a GPU, so make `num_envs` and `episodes_per_env` in a copy smaller, and use several processes.
+
+### Several processes
 
 ```sh
-uv run hrisim run my_run.yaml --device cpu --processes 8
+uv run hrisim run my_run.yaml --processes 8
 ```
 
-With 256 robot dogs, eight processes were 5.2 times as fast as one on a laptop with 16 cores, and twelve 6.2 times. Each took about 0.7 GB of memory, and more environments need more. Such a run gives the same episodes and can do everything that others can. On the website, the number of processes is next to the config.
+Each process simulates some of the environments, and the episodes stay the same. On the website, the number is below the config. On a laptop with 16 cores and no GPU, eight processes were 5.2 times as fast as one with 256 robot dogs, and twelve 6.2 times. Each took about 0.7 GB of memory, and more environments need more. On a GPU this has not been measured yet.
 
 ## Documentation
 

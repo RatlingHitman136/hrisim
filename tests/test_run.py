@@ -172,17 +172,17 @@ def test_the_gpu_is_used_if_there_is_one(tmp_path, capsys, monkeypatch):
     said = capsys.readouterr()
     assert said.out.count("so this runs on the CPU") == 1 and said.err.count("Use --device cpu") == 1
     monkeypatch.setattr(warp, "is_cuda_available", lambda: True)
-    assert cli.main(["run", str(file), "--processes", "2"]) == 1 and "more than 1 needs --device cpu" in capsys.readouterr().err
+    assert cli.main(["run", str(file), "--processes", "0"]) == 1 and "must be at least 1" in capsys.readouterr().err
 
 
-def test_a_run_split_between_processes_has_the_same_episodes(tmp_path, monkeypatch):
+def test_a_run_split_between_processes_has_the_same_episodes(tmp_path, device, monkeypatch):
     """Also with a controller of your own, known by its short name, and with parts of different size."""
     monkeypatch.setattr(controllers, "BUILT_IN", dict(controllers.BUILT_IN))
     monkeypatch.setattr(configs, "allowed", [])
     configs.allow("helpers:Homes")
     near = {**WALL, "position": [0.6, {"min": 0.3, "max": 0.4}, 0.2]}
     config = make_config(run={"num_envs": 5, "episode_length_s": 0.5}, controller={"type": "Homes"}, zones={"items": [near]}, output={"folder": str(tmp_path)})
-    runs = [run(config, device="cpu", processes=processes)[0] for processes in (1, 2)]
+    runs = [run(config, device=device, processes=processes)[0] for processes in (1, 2)]
     (whole, one), (split, two) = map(read, runs)
     assert [(r["environment"], r["episode"], r["result"], r["draws"]) for r in whole] == [(r["environment"], r["episode"], r["result"], r["draws"]) for r in split]
     assert len({r["min_clearance_m"] for r in split}) == len(split) == 10, "every environment has its own starts"
@@ -191,14 +191,12 @@ def test_a_run_split_between_processes_has_the_same_episodes(tmp_path, monkeypat
     assert one["episodes"] == two["episodes"] and one["zones"] == two["zones"] and read_json(runs[1] / "status.json")["state"] == "finished"
 
 
-def test_an_error_in_one_process_ends_the_whole_run(tmp_path):
+def test_an_error_in_one_process_ends_the_whole_run(tmp_path, device):
     trap = {"name": "trap", "shape": {"type": "sphere", "radius": 2}}
     config = make_config(run={"num_envs": 2}, zones={"items": [trap]}, output={"folder": str(tmp_path)})
     with pytest.raises(SimulationError, match="environment [01]: no fair start.*'trap'"):
-        run(config, device="cpu", processes=2)
+        run(config, device=device, processes=2)
     assert read_json(next(tmp_path.glob("test-*")) / "status.json")["state"] == "failed"
-    with pytest.raises(ValueError, match="only a run on the CPU"):
-        run(config, device="cuda:0", processes=2)
 
 
 @pytest.mark.gpu

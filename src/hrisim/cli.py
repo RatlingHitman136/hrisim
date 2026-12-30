@@ -62,7 +62,7 @@ def main(arguments=None):
         command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
         if name != "check":
             command.add_argument("--device", help="cuda:0 or cpu, which is much slower. Otherwise the GPU if there is one")
-            command.add_argument("--processes", type=int, help="how many share the work on the CPU. Otherwise 1, or as many as before when a run goes on")
+            command.add_argument("--processes", type=int, help="how many share the work. Otherwise 1, or as many as before when a run goes on")
     command.add_argument("--folder", help=argparse.SUPPRESS)  # used by the website server, which makes the folder itself
     command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
     command.add_argument("folder")
@@ -116,10 +116,9 @@ def main(arguments=None):
         print("No NVIDIA GPU found. Use --device cpu for a small, slow test.", file=sys.stderr)
         return 1
     if (processes := options.processes) is None:
-        on_cpu = options.command == "resume" and "cuda" not in options.device
-        processes = read_json(Path(options.folder) / "status.json").get("processes", 1) if on_cpu else 1
-    if processes < 1 or (processes > 1 and "cuda" in options.device):
-        print("--processes must be at least 1, and more than 1 needs --device cpu. On a GPU, one process does everything at once.", file=sys.stderr)
+        processes = read_json(Path(options.folder) / "status.json").get("processes", 1) if options.command == "resume" else 1
+    if processes < 1:
+        print("--processes must be at least 1.", file=sys.stderr)
         return 1
     try:
         folder, summary = run(config, options.file, options.device, lambda text: print(text, flush=True), options.folder, options.command == "resume", processes)

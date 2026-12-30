@@ -25,11 +25,9 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
     """Returns the run folder and the summary.
 
     folder: where to run, if it already exists. resume: go on with the run in that folder, from its last checkpoint.
-    processes: how many share the work, on the CPU only.
+    processes: how many share the work.
     Raises CannotResume, before anything is changed, if that is not possible.
     """
-    if processes > 1 and "cuda" in device:
-        raise ValueError("only a run on the CPU can be split between processes")
     folder = Path(folder) if folder else new_folder(config.output.folder, config.run.name)
     earlier, saved = read_json(folder / "status.json"), None
     if resume:
@@ -56,7 +54,7 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
     status["mlflow_run"] = tracker.run_id
     try:
         report("Preparing. The first time on a computer this takes a minute or two.")
-        simulation = Split(config, processes) if processes > 1 else Simulation(config, device)
+        simulation = Split(config, processes, device) if processes > 1 else Simulation(config, device)
         if processes > 1:
             opened.append(simulation)
         changes = checkpoint.restore(folder, simulation, saved) if resume else []
