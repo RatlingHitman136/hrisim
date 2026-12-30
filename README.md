@@ -21,7 +21,7 @@ uv run hrisim run examples/walker_filter.yaml        # the same with a robot dog
 uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run
 uv run hrisim resume runs/<folder>                   # go on with a run that was stopped or crashed
 uv run pytest                                        # all tests, also without a GPU
-uv run pytest -n 6                                   # the same on six CPU cores, which takes about 10 GB of memory
+uv run pytest -n 4                                   # the same with four processes, which takes about 11 GB of memory
 ```
 
 The [quick start](docs/quick-start.md) goes through this step by step, up to your own controller.

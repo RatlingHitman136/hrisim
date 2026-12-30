@@ -11,7 +11,7 @@ from hrisim.config import ConfigError, check
 wp.config.log_level = wp.LOG_WARNING
 wp.init()
 if "PYTEST_XDIST_WORKER" in os.environ:
-    torch.set_num_threads(1)  # `pytest -n 6` uses the other cores for other tests
+    torch.set_num_threads(1)  # `pytest -n 4` uses the other cores for other tests
 
 BASE = {
     "schema": 1,
