@@ -9,6 +9,8 @@ This applies to features, bugs and all other work, whether a person or an AI ass
 3. **Move it to "In progress"** on the board when you start.
 4. **When it is finished,** write in the issue what was done, in which commits, how it was checked, and what was not checked. Then close it and move it to "Done".
 
+A draft card stays in "Ideas". Once it is an issue with a goal and "Done when", it moves to "Defined", and to "Next" when it is chosen.
+
 Work that is built but still has to be checked on a GPU waits in "Check on GPU" until then.
 
 The board is the GitHub Project "Backlog HRISIM". It is private, but issues are public: leave out personal data, passwords and anything else that not everyone may read.
