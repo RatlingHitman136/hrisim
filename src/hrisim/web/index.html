@@ -59,9 +59,25 @@
         <div class="title">
           <h2 id="one-title">Environment</h2>
           <form id="pick"><input id="env" type="number" min="0" required aria-label="Environment number"> <button>Open</button></form>
-          <button id="play" hidden></button>
+          <button id="play" hidden>Play the recording</button>
         </div>
         <iframe id="view" title="3D view of the open environment" hidden></iframe>
+        <p id="player-note" class="quiet" role="status"></p>
+        <div id="player" role="group" aria-label="Controls of the recording" hidden>
+          <div>
+            <button id="toggle">Pause</button>
+            <input id="bar" type="range" min="0" step="1" aria-label="Moment of the episode">
+            <span id="moment"></span>
+          </div>
+          <div>
+            <button id="back" aria-label="One frame back">‹ Frame</button>
+            <button id="forward" aria-label="One frame forward">Frame ›</button>
+            <button id="before" aria-label="Previous episode">‹ Episode</button>
+            <select id="episode" aria-label="Episode"></select>
+            <button id="after" aria-label="Next episode">Episode ›</button>
+            <label>Speed <select id="speed"></select></label>
+          </div>
+        </div>
         <div id="live" hidden>
           <dl id="values" class="numbers"></dl>
           <figure>

@@ -33,7 +33,9 @@ class Channel:
     `send` replaces the latest message of its kind, so a slow listener skips some. Answers to requests are never skipped.
     """
 
-    def __init__(self):
+    def __init__(self, port=0):
+        """port: 0 takes any that is free."""
+        self.port = port
         self.requests, self.latest, self.version, self.clients = queue.Queue(), {}, 0, 0
         self.answers = []  # (number, text), the last 100
         ready = threading.Event()
@@ -43,7 +45,7 @@ class Channel:
 
     async def _serve(self, ready):
         # Browsers always say where a page came from, so `None` lets in only programs such as the website server.
-        async with serve(self._client, "127.0.0.1", 0, origins=[None], max_size=2**20) as server:
+        async with serve(self._client, "127.0.0.1", self.port, origins=[None], max_size=2**20) as server:
             self.port, self.loop = server.sockets[0].getsockname()[1], asyncio.get_running_loop()
             self.done = self.loop.create_future()
             ready.set()
@@ -64,9 +66,10 @@ class Channel:
                     request = json.loads(message)
                     if not isinstance(request, dict):
                         raise ValueError
+                    json.dumps(request, allow_nan=False)  # the answer repeats it, and browsers cannot read NaN or Infinity
                     self.requests.put(request)
                 except ValueError:
-                    self.answer({"ok": False, "message": "a request must be a JSON object"})
+                    self.answer({"ok": False, "message": "a request must be a JSON object, without NaN or Infinity"})
 
         reading = asyncio.ensure_future(read())
         try:

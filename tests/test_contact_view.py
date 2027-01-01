@@ -16,7 +16,7 @@ from hrisim.config import HUMAN_LINKS
 from hrisim.robot.models.cart import CART as CART_MODEL
 from hrisim.runs import runner
 from hrisim.runs.live import Live
-from hrisim.runs.viewer import Frames, Recording, Viewer
+from hrisim.runs.viewer import SHOWN_S, Frames, Player, Recording, Viewer
 from hrisim.simulator.contact import NOTED, OPEN, RECORDED, ROOM, read
 from hrisim.simulator.loop import Simulation
 
@@ -169,6 +169,20 @@ def test_a_recording_has_every_contact_and_shows_it(recorded):
             assert np.array_equal(recording.frame(last)["contacts"], here), "it came after the last frame, and is shown there"
             assert len(recording.frame(last - 3)["contacts"]) == 0 and len(recording.frame((last + 1) % len(recording))["contacts"]) == 0
     assert touched >= 2 and all((np.diff(recording.rows[recording.episodes == e, 0]) >= 0).all() for e in range(4)), "every frame belongs to the episode that it shows"
+
+
+def test_the_player_shows_the_contact_at_the_end_of_an_episode_long_enough(recorded):
+    """Its episodes are those of the contacts, although the last frame of each is stored with the number of the next one."""
+    sent, recording = {}, Recording(recorded[1])
+    player = Player(recording, None, SimpleNamespace(requests=None, send=sent.__setitem__))
+    for episode in sent["recording"]["episodes"]:
+        player.handle({"seek": episode["first"]})
+        assert len(recording.frame(player.frame)["contacts"]) == 0
+        player.advance(episode["duration_s"] - recording.rows[episode["first"], 0] + SHOWN_S / 2)
+        assert player.frame == episode["first"] + episode["frames"] - 1
+        contacts = recording.contacts[recording.contacts[:, 0] == episode["episode"]]
+        assert np.array_equal(recording.frame(player.frame)["contacts"], contacts)
+    assert len(recording.contacts) >= 2
 
 
 def test_the_live_view_shows_a_contact_that_ends_the_episode(recorded, clock, device):

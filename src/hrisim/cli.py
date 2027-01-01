@@ -36,14 +36,14 @@ def show(summary):
         print(f"Warning: {warning}")
 
 
-def replay(folder, port):
+def replay(folder, port, live_port):
     from hrisim.runs.viewer import replay
 
     if not (folder / "replay.npz").exists():
         print(f"{folder} has no recording. Runs keep one unless output.record_env is null.", file=sys.stderr)
         return 1
     try:
-        shown = replay(folder, port)
+        shown = replay(folder, port, live_port)
     except KeyError:
         print(f"{folder} was recorded by an older version, which cannot be played any more.", file=sys.stderr)
         return 1
@@ -70,6 +70,7 @@ def main(arguments=None):
     command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
     command.add_argument("folder")
     command.add_argument("--port", type=int, help="where to show it, otherwise any free port")
+    command.add_argument("--live-port", type=int, help=argparse.SUPPRESS)  # where the website server controls it
     command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
     command = commands.add_parser("serve", help="start the website")
     command.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (default) for this computer only, 0.0.0.0 for the whole network, with a token")
@@ -90,7 +91,7 @@ def main(arguments=None):
         print(f"--allow: {error}", file=sys.stderr)
         return 1
     if options.command == "replay":
-        return replay(Path(options.folder), options.port)
+        return replay(Path(options.folder), options.port, options.live_port)
     if options.command == "serve":
         from hrisim.server.app import serve
 

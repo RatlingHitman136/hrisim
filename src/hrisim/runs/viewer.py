@@ -4,7 +4,10 @@ The viewer gets its own copy of that environment on the CPU and draws it in its 
 reach the simulation, and the simulation never waits for it. The same frames are recorded for replay.
 """
 
+import contextlib
+import csv
 import json
+import queue
 import threading
 import time
 from dataclasses import asdict
@@ -15,6 +18,7 @@ import numpy as np
 import torch
 import trimesh
 import warp as wp
+import yaml
 
 from hrisim.config import HUMAN_LINKS
 from hrisim.runs.folders import free_port, replacing
@@ -24,6 +28,7 @@ from hrisim.simulator.zones import BOX, CAPSULE, FREE, HALF_SPACE, KEEP_IN, SPHE
 
 UPDATES_PER_SECOND = 20
 RECORD_EVERY_S = 0.05  # 20 frames per simulated second
+SPEEDS = (0.25, 0.5, 1, 2, 4)  # of a replay, times normal
 COLUMNS = 16  # numbers per zone slot in a frame
 COLORS = {"free": (0.95, 0.6, 0.2), "violated": (0.85, 0.1, 0.1), "inside": (0.3, 0.5, 0.9), "human": (0.55, 0.65, 0.75)}
 HITS = {1.0: ((0.8, 0.0, 0.5), "over the limit"), 0.0: ((0.1, 0.45, 0.9), "below the limit")}  # by `over_limit` of a contact
@@ -282,23 +287,89 @@ class Recording:
         return frame
 
 
-def replay(folder, port=None, speed=1.0):
-    """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer."""
+class Player:
+    """Plays a recording over and over, stops, and jumps to any moment. A moment is the number of its frame, because several can have the time 0."""
+
+    def __init__(self, recording, viewer, channel=None, results=None):
+        """channel: where requests come from and the position goes to, if anybody can control it. results: how each episode ended."""
+        self.recording, self.viewer, self.channel = recording, viewer, channel
+        self.requests = channel.requests if channel else queue.Queue()
+        times, episodes = recording.rows[:, 0].astype(float), recording.episodes
+        new = np.append(True, np.diff(episodes) != 0)[: len(recording)]
+        gaps = np.full(len(recording), SHOWN_S)  # until the next frame. The last one of an episode stays longer, so that a contact in it can be read
+        gaps[:-1] = np.where(new[1:], SHOWN_S, np.diff(times).clip(min=0))
+        self.starts = np.append(0, np.cumsum(gaps))  # when each frame begins, if all episodes are played in a row
+        self.frame, self.clock, self.playing, self.speed, self.sought = 0, 0.0, True, 1, None
+        if channel:
+            firsts = np.flatnonzero(new).tolist()
+            channel.send("recording", {"frames": len(recording), "speeds": SPEEDS, "episodes": [
+                {"episode": int(episodes[a]), "first": a, "frames": b - a, "duration_s": round(times[b - 1], 3), "result": (results or {}).get(int(episodes[a]))}
+                for a, b in zip(firsts, [*firsts[1:], len(recording)])
+            ]})  # fmt: skip
+
+    def run(self):
+        last = time.perf_counter()
+        while len(self.recording):
+            self.viewer.show(self.recording.frame(self.frame))
+            if self.channel:
+                when = round(float(self.recording.rows[self.frame, 0]), 3)
+                self.channel.send("player", {"frame": self.frame, "time_s": when, "playing": self.playing, "speed": self.speed, "sought": self.sought})
+            requests = []
+            try:  # until the next frame, or for as long as it takes if nothing is playing
+                requests.append(self.requests.get(timeout=max(0, self.starts[self.frame + 1] - self.clock) / self.speed if self.playing else None))
+                while True:  # somebody who drags the bar sends many, and only the last position is worth drawing
+                    requests.append(self.requests.get_nowait())
+            except queue.Empty:
+                pass
+            now = time.perf_counter()
+            self.advance(now - last)
+            last = now
+            for request in requests:
+                if problem := self.handle(request):
+                    self.channel.answer({"ok": False, "message": problem, "request": request})
+
+    def advance(self, seconds):
+        """Go on as far as this much real time takes it."""
+        if self.playing:
+            self.clock = (self.clock + seconds * self.speed) % self.starts[-1]
+            self.frame = int(np.searchsorted(self.starts, self.clock, side="right")) - 1
+
+    def handle(self, request):
+        """Do what was asked for. Returns what is wrong with it, or None."""
+        if "seek" in request:
+            frame = request["seek"]
+            if type(frame) is not int or not 0 <= frame < len(self.recording):
+                return f"seek takes the number of a frame, from 0 to {len(self.recording) - 1}"
+            self.frame, self.clock, self.sought = frame, self.starts[frame], frame
+        elif "play" in request:
+            if type(request["play"]) is not bool:
+                return "play takes true or false"
+            self.playing = request["play"]
+        elif "speed" in request:
+            if type(request["speed"]) not in (int, float) or request["speed"] not in SPEEDS:
+                return f"speed takes one of {', '.join(map(str, SPEEDS))}"
+            self.speed = request["speed"]
+        else:
+            return "unknown request; send seek, play or speed"
+
+
+def _results(folder):
+    """How each episode of the recorded environment ended, by its number."""
+    with contextlib.suppress(FileNotFoundError):
+        env = yaml.safe_load((folder / "config.resolved.yaml").read_text())["output"]["record_env"]
+        with open(folder / "episodes.csv") as file:
+            return {int(row["episode"]): row["result"] for row in csv.DictReader(file) if int(row["environment"]) == env}
+
+
+def replay(folder, port=None, live_port=None):
+    """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer.
+
+    live_port: where the website controls it, see docs/interfaces/http-api.md. Otherwise nobody can.
+    """
+    from hrisim.runs.live import Channel  # which needs this module
+
     recording = Recording(folder)
     shown = Viewer(**recording.scene, port=port)
-
-    def play():
-        while len(recording):
-            start, last = time.perf_counter(), -1.0
-            for i in range(len(recording)):
-                frame = recording.frame(i)
-                if frame["time"] < last:  # a new episode
-                    start = time.perf_counter() - frame["time"] / speed
-                last = frame["time"]
-                wait = frame["time"] / speed - (time.perf_counter() - start)
-                if wait > 0:
-                    time.sleep(wait)
-                shown.show(frame)
-
-    threading.Thread(target=play, daemon=True, name="replay").start()
+    player = Player(recording, shown, Channel(live_port) if live_port else None, _results(folder))
+    threading.Thread(target=player.run, daemon=True, name="replay").start()
     return SimpleNamespace(viewer=shown, frames=len(recording))

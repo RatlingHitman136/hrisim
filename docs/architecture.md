@@ -146,7 +146,7 @@ A person with a `motion` is a function of time. A person with a `behavior` is th
   A recording shows every contact. The live view clears them when a new episode begins. So it misses one that comes after the last picture of an episode, and pictures are 50 ms apart. That is more simulated time if the run is faster than real time.
 - **Watching should not slow the simulation.** The run copies one environment and the viewer draws it in its own thread, so the simulation never waits for it. Watching cost 3.8% to 4.3% in the tests, without a browser drawing on the same computer. If the browser cannot keep up, updates are skipped. Nothing is sent when nobody is watching.
 - **Watching never changes the results.** The viewer gets its own copy of the open environment, so its pause, step and reset buttons and its option to pull on bodies have no effect. Zone editing remains, and [marks the results as edited](interfaces/zones.md#changing-zones-during-a-run).
-- **The view runs at simulation speed,** which can be faster or slower than real time. The recorded environment can be replayed at normal speed.
+- **The view runs at simulation speed,** which can be faster or slower than real time. The recorded environment of a run that is over can be paused, rewound and played at another speed.
 - **A run has one viewer,** so two people watching the same run see the same environment.
 
 ## Starting, stopping and resuming
