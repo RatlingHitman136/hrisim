@@ -26,11 +26,11 @@ class Brakes:
 
 
 @wp.func
-def velocity(body_q: wp.array2d(dtype=wp.transform), body_qd: wp.array2d(dtype=wp.spatial_vector), brakes: Brakes, env: int, body: int, point: wp.vec3) -> wp.vec3:
+def velocity(body_q: wp.array2d(dtype=wp.transform), body_qd: wp.array2d(dtype=wp.spatial_vector), center: wp.array(dtype=wp.vec3), env: int, body: int, point: wp.vec3) -> wp.vec3:
     """Of a point that moves along with a body. Newton gives the velocity of the body's center of mass."""
     if body < 0:
         return wp.vec3()
-    lever = point - wp.transform_point(body_q[env, body], brakes.center[body])
+    lever = point - wp.transform_point(body_q[env, body], center[body])
     return wp.spatial_top(body_qd[env, body]) + wp.cross(wp.spatial_bottom(body_qd[env, body]), lever)
 
 
@@ -42,7 +42,7 @@ def base_to_stop(
     up, origin = wp.vec3(0.0, 0.0, 1.0), wp.transform_get_translation(body_q[env, 0])
     ahead = wp.quat_rotate(wp.transform_get_rotation(body_q[env, 0]), wp.vec3(1.0, 0.0, 0.0))
     ahead = wp.normalize(wp.vec3(ahead[0], ahead[1], 0.0))  # level, whatever the tilt
-    moving, around = velocity(body_q, body_qd, brakes, env, 0, origin), wp.cross(up, point - origin)
+    moving, around = velocity(body_q, body_qd, brakes.center, env, 0, origin), wp.cross(up, point - origin)
     axes = wp.matrix_from_rows(ahead, wp.cross(up, ahead), up, around)
     way, time, travelled, turned = float(0.0), float(0.0), float(0.0), float(0.0)
     for k in range(4):
@@ -67,7 +67,7 @@ def _find_joints(body_q: wp.array2d(dtype=wp.transform), body_qd: wp.array2d(dty
     """What one joint adds to the motion is the difference between the bodies on its two sides."""
     env, body = wp.tid()
     parent, here = brakes.parent[body], wp.transform_get_translation(body_q[env, body])
-    adds = velocity(body_q, body_qd, brakes, env, body, here) - velocity(body_q, body_qd, brakes, env, parent, here)  # above 0 only if it slides
+    adds = velocity(body_q, body_qd, brakes.center, env, body, here) - velocity(body_q, body_qd, brakes.center, env, parent, here)  # above 0 only if it slides
     turning = wp.spatial_bottom(body_qd[env, body])
     if parent >= 0:
         turning -= wp.spatial_bottom(body_qd[env, parent])

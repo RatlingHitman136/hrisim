@@ -138,6 +138,7 @@ filters:
 | `position` | Where they stand, or start walking from. Its height is the height of the floor | `[1.0, 0]` for `reach`, `[2.5, 0]` for `walk_in`, `[1.5, -2.5]` for `walk_across`, on the floor |
 | `target` | `reach`: the point that the middle of the right hand moves to. The others: where they stop or turn around, with only x and y used | `[0.45, 0, 0.4]` for `reach`, `[0.8, 0]` for `walk_in`, `[1.5, 2.5]` for `walk_across` |
 | `sensing_rate_hz` | How often controllers get a fresh view of the human and the zones attached to them | 25 |
+| `body_parts` | Values to [estimate the force of a contact](metrics.md#contact-with-the-person), see below | None, so no force |
 
 The height of the floor comes from the [robot description](robot.md#what-it-contains). For the FR3 it is −0.75 m, because arms like this one usually stand on a table. Robots with wheels or legs share the floor with people, at 0.
 
@@ -149,7 +150,26 @@ People look at their target, and on the way back to where they came from.
 
 The legs swing while walking, but have no feet. Real shoes reach about 15 cm further forward, so give the person's zone at least that much `margin` when a robot shares the floor with them.
 
-The body touches nothing, so it can pass through the table, obstacles and the robot. Contact with the robot is measured instead: `min_separation_m` is then zero or less.
+The body touches nothing, so it can pass through the table, obstacles and the robot. Contact with the robot is measured instead: `min_separation_m` is then zero or less, and the results say how fast and where the robot touched them.
+
+**`body_parts`** holds what the force of a contact is estimated from, for any of `head`, `torso`, `upper_arm`, `lower_arm`, `hand` and `leg`. Left and right are alike.
+
+```yaml
+human:
+  body_parts:
+    hand: {mass: 0.6, stiffness: 75000, limit: 280, source: "ISO/TS 15066, as quoted in arXiv 2203.02706"}
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `mass` | How much of the body moves along, in kg | Required |
+| `stiffness` | How hard it is to press in, in N/m. Tables often use N/mm, which is 1000 times as much | Required |
+| `limit` | The highest force that you accept for a short impact, in N | None, so it is not judged |
+| `source` | Where these values come from | Required |
+
+No values are built in. The table of the standard is not free, so everyone has to enter their own. The hand above is the only part of this model for which an open paper quotes all three. The same paper has values for the back, but the `torso` here is also the chest and the belly.
+
+This is only for arms with a fixed base. For robots that drive, walk or fly, no open source says how much of their mass counts, so the config check refuses the values. The speed of a contact is measured for every robot.
 
 ### `obstacles`
 

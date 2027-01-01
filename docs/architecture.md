@@ -68,6 +68,7 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 | Zones | Measures clearance for every link and zone | Some distance functions |
 | Safety monitor | Detects violations, then logs, tells the robot to stop, or resets | Nothing |
 | Collisions | Finds contact between the robot and obstacles | Contacts |
+| Contact | Estimates how hard the robot hits the person, at the moment they meet | Nothing |
 | Counters | Add up the metrics of each episode on the GPU | Nothing |
 | Reset | Draws new starts and checks that they are fair | Reset per environment |
 | Observe | Builds the observation groups that were asked for | Jacobian, mass matrix, gravity* |

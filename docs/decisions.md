@@ -78,3 +78,7 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2027-01-01 | The distance to stop is part of a zone's clearance, and the fixed `margin` stands for the constant parts of the formula | Violations, stops, metrics and controllers work with it as they are. Zones without it run the same code as before and give identical results |
 | 2027-01-01 | Each link and body part has its own needed distance, added up joint by joint | The simple `vr × Ts / 2` is too small for an arm, whose joints stop at different times. Real protective stops confirm that the sum is never more than 5 mm too small |
 | 2027-01-01 | Robots with legs cannot have margins that depend on speed | No single delay describes how their policy stops. A wrong distance would be worse than none |
+| 2027-01-01 | The force of a contact is estimated by a formula, without collision physics | It needs only the speed at which they meet. The person stays untouchable, so nothing else changes |
+| 2027-01-01 | Values for body parts come from the config, each with its source, and none are built in | The table of the standard is not free, and a wrong number would look official |
+| 2027-01-01 | A contact that cannot be judged is never counted as below the limit | Otherwise a missing value would look like a good result |
+| 2027-01-01 | Every pair of robot link and body part that meets is a contact, also while others touch | A soft touch of the hand must not hide a hard hit to the head. Some of these would not happen in reality, because the robot passes through the person |
