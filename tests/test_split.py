@@ -141,11 +141,13 @@ def test_a_process_that_is_killed_ends_the_run_with_a_reason(person, tmp_path, m
             self.parts[1][1].kill()
 
     monkeypatch.setattr(Split, "step", losing)
-    config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path)}, **person)
+    config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path), "record_env": 3}, **person)
     with pytest.raises(SimulationError, match="one of the processes ended early"):
         runner.run(config, device=device, processes=2)
     folder = next(tmp_path.glob("test-*"))
     assert len(rows(folder)) == 4 and (folder / FILE).exists(), "what was finished is kept"
+    with np.load(folder / "replay.npz") as data:
+        assert set(data["frames"][:, 1]) >= {0} and len(data["contacts"]) == 0, "also of the recorded environment, which the lost process had"
     assert read_json(folder / "status.json")["state"] == "failed"
     if person:  # what the other process knows is kept, and the gap is reported
         with np.load(folder / "human.npz") as data:

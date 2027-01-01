@@ -70,11 +70,16 @@ def test_who_stands_still_before_a_fair_start_notes_nothing(device):
     assert len(noted(scene.sim, OPEN)[0]) >= 1
 
 
-def test_contacts_without_room_are_counted(capsys):
-    row = np.zeros(1 + ROOM * len(NOTED), dtype=np.float32)
-    row[0] = ROOM + 3
-    contacts, lost = read(row, "open")
-    assert (len(contacts), lost) == (ROOM, 3) and "3 contacts of the open environment" in capsys.readouterr().out
+def test_contacts_without_room_are_counted(device, capsys):
+    scene = Scene(device)
+    scene.sim.noted.watch(OPEN, 2)
+    scene.sim.noted.count[OPEN] = ROOM  # full
+    other = scene.sim.noted.rows[RECORDED].clone()
+    scene.put("right_hand", scene.sim.robot_view.ee_position, 0.5)
+    scene.look()
+    contacts, lost = noted(scene.sim, OPEN)
+    assert len(contacts) == ROOM and lost >= 1 and f"{lost} contact" in capsys.readouterr().out
+    assert torch.equal(scene.sim.noted.rows[RECORDED], other), "nothing is written past the end"
 
 
 @pytest.fixture
