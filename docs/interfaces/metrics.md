@@ -15,7 +15,7 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `draws` | Random draws needed to get a fair start. 1 means the first was fine |
 | `duration_s` | Simulated time from start to end |
 | `violated` | 1 if any zone was violated, otherwise 0 |
-| `violated_share` | Share of physics steps with a violation, from 0 to 1 |
+| `violated_share` | Share of physics steps with a violation, from 0 to 1. With [`separation`](zones.md#margins-that-depend-on-speed), this is the share of time below the needed distance. It covers all zones together |
 | `violated_zones` | Names of the violated zones, separated by `;` |
 | `min_clearance_m` | Smallest clearance. Negative means violated. Empty if no zone applied |
 | `speed_in_violation_mps` | Highest speed of the robot during a violation. Empty if there was none |
@@ -31,6 +31,7 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `filtered_steps` | Control steps in which a filter changed the command |
 | `no_safe_command_steps` | Control steps in which a filter found no safe command |
 | `protective_stops` | How often the monitor stopped the robot |
+| `stopped_s` | Time lost to these stops, from the start of braking until the robot may go on |
 
 Speed, path and jerk are those of the end effector, or of the base for a robot without one.
 

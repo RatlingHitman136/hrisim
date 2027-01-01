@@ -272,7 +272,7 @@ class FlightDrive(BodyDrive):
         if (lift := rotors.max_thrust * len(rotors.places)) < needed:
             raise ValueError(f"the rotors of '{robot.name}' push with {lift:.2f} N at most, but it takes {needed:.2f} N to climb while it leans")
         # Speed, tilt and turning rate. Each loop is two or three times slower than the next, and all follow from how fast the rotors are.
-        leaning = 6 * rotors.lag  # seconds until the robot leans as wanted, so also until a change of its speed has arrived
+        leaning = robot.lag  # seconds until the robot leans as wanted, so also until a change of its speed has arrived
         gains = wp.vec3(0.5 / leaning, 1 / leaning, 3 / leaning)
         self.due = wp.zeros(self.n, dtype=wp.vec3, device=self.device)  # the speed that it should have by now
         limits = [numbers(rates, self.device) for rates in ([rate * dt for rate in driving.acceleration], [rate * dt for rate in driving.braking])]

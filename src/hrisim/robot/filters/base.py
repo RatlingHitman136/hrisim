@@ -21,6 +21,7 @@ class Filter:
     accepts = ("joint_velocity",)
     returns = "joint_velocity"
     groups = ()
+    fixed_margins = False  # whether it relies on margins that do not depend on speed, as `zones.planes` has them
     Params = Params
 
     def __init__(self, context, params):

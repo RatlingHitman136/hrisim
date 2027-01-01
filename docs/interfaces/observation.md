@@ -91,7 +91,7 @@ The picture shows `valid` and `clearance` for one environment of an example run.
 
 The fields above describe the nearest point of each link. For a filter that is not enough: in a corner several walls are close at once, and a long link can touch a surface with either end. If a filter looks only at the nearest one, its command jumps whenever another one becomes the nearest, and the motors cannot follow.
 
-`zones.planes` therefore has several limits per link. Each one says that a point of the link must stay on its side of a plane.
+`zones.planes` therefore has several limits per link. Each one says that a point of the link must stay on its side of a plane. The planes have only the fixed `margin`, also for zones with a [`separation`](zones.md#margins-that-depend-on-speed).
 
 | Field | Shape | Meaning |
 | --- | --- | --- |

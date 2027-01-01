@@ -129,6 +129,11 @@ class Robot:
         return self.fixed_base if self.compensated is None else joint in self.compensated
 
     @property
+    def lag(self):
+        """Seconds that the robot is behind a wanted speed: one that flies has to lean first."""
+        return 6 * self.rotors.lag if self.rotors else 0.0
+
+    @property
     def parts(self):
         """What tasks and controllers can ask for in `needs`."""
         return {name for name in ("fixed_base", "end_effector", "driving") if getattr(self, name)} | ({"gripper"} if self.finger_joints else set())

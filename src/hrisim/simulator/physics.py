@@ -137,11 +137,12 @@ class Physics:
 
         shape = (num_envs, self.model.body_count // num_envs)
         self.body_q_wp, self.next_body_q_wp = (s.body_q.reshape(shape) for s in (self.state, self.next_state))
-        self.next_body_qd_wp, self.next_qd_wp = self.next_state.body_qd.reshape(shape), self.next_state.joint_qd.reshape((num_envs, -1))
+        self.body_qd_wp, self.next_body_qd_wp = (s.body_qd.reshape(shape) for s in (self.state, self.next_state))
+        self.next_qd_wp = self.next_state.joint_qd.reshape((num_envs, -1))
         self.qd_all_wp = self.state.joint_qd.reshape((num_envs, -1))
         self.applied_wp = self.control.joint_f.reshape((num_envs, -1))
         self.rotors = Rotors(self, robot) if robot.rotors else None
-        base = self.body_q_wp[:, 0], self.state.body_qd.reshape(shape)[:, 0]
+        base = self.body_q_wp[:, 0], self.body_qd_wp[:, 0]
         self.motors = Motors(self.qd_wp, self.gravity_wp, self.target_velocity_wp, self.applied_wp, layout.columns, self.speeds.start,
                              *base, self.rotors.wanted if self.rotors else None, self.state.joint_q.reshape((num_envs, -1))[:, self.at])  # fmt: skip
         self.base_center = wp.to_torch(self.model.body_com)[0]  # the base's center of mass, seen from its origin

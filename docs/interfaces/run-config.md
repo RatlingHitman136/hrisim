@@ -178,7 +178,7 @@ An obstacle stops the robot, a zone does not. Controllers and filters do not see
 | `joint_deceleration` | Braking rate of each joint in stop mode, in rad/s². Not for robots that follow a body velocity, which brake [as described](robot.md#driving) | Set per robot, 10 for the FR3 |
 | `near_distance` | Distance to the human below which robot speed is recorded | 0.5 |
 
-In `stop` mode the robot brakes, then stays still until no zone is violated, and then the controller resumes. If the robot has stopped inside a zone that does not move, it stays there until the episode times out.
+In `stop` mode the robot brakes, then stays still until no zone is violated, and then the controller resumes. Zones with [`separation`](zones.md#margins-that-depend-on-speed) want a bit more room before it does. If the robot has stopped inside a zone that does not move, it stays there until the episode times out.
 
 ![Joint speed in stop mode: the robot keeps moving for the reaction time, brakes, stands still until no zone is violated, then moves again](../images/monitor-stop.svg)
 

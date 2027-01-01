@@ -256,3 +256,57 @@ class PoseOf(Controller):
             pose[1, 0] = float("nan")
             self.params.broken = False
         return pose
+
+
+class Spins(Controller):
+    """Every environment moves at a speed of its own that never changes, in all directions that the robot has."""
+
+    def __init__(self, context, params):
+        super().__init__(context, params)
+        driving = context.robot.driving
+        top = torch.tensor(driving.top_speed if driving else context.robot.max_velocity, dtype=torch.float32)
+        share = 2 * torch.rand(context.num_envs, len(top), generator=torch.Generator().manual_seed(0)) - 1
+        self.speed = (share * top * (1.0 if driving else 0.5)).to(context.device)
+
+    def act(self, observation):
+        return self.speed
+
+
+class Drives(Spins):
+    mode = "body_velocity"
+
+
+class SpinsWithTorque(Spins):
+    """The same with torques, for an arm."""
+
+    mode = "joint_torque"
+
+    def act(self, observation):
+        robot = self.context.robot
+        most = torch.tensor(robot.max_torque, device=self.speed.device)
+        gain = torch.tensor(robot.velocity_gain, device=self.speed.device)
+        return (gain * (self.speed - observation.robot.joint_velocity)).clamp(-most, most)
+
+
+class Ahead(Controller):
+    """Drives straight ahead."""
+
+    mode = "body_velocity"
+
+    class Params(Controller.Params):
+        speed: float
+
+    def act(self, observation):
+        command = torch.zeros(self.context.num_envs, 4, device=self.context.device)
+        command[:, 0] = self.params.speed
+        return command
+
+
+class ReadsTurning(Turns):
+    """Turns, and keeps the last observation."""
+
+    groups = ("zones",)
+
+    def act(self, observation):
+        self.seen = observation
+        return super().act(observation)

@@ -22,9 +22,10 @@ def show(summary):
         print(f"Collision rate  {percent(metrics['collision_rate'])}")
     if metrics["time_to_goal_s"]["value"] is not None:
         print(f"Time to goal    {metrics['time_to_goal_s']['value']:.2f} s")
-    for text, name in (("Filter active ", "filtered_steps"), ("No safe speed ", "no_safe_command_steps"), ("Robot stopped ", "protective_stops")):
+    units = {"protective_stops": "times", "stopped_s": "s"}
+    for text, name in (("Filter active ", "filtered_steps"), ("No safe speed ", "no_safe_command_steps"), ("Robot stopped ", "protective_stops"), ("Time stopped  ", "stopped_s")):
         if metrics[name]["value"]:
-            print(f"{text}  {metrics[name]['value']:.2f} {'times' if name == 'protective_stops' else 'control steps'} per episode")
+            print(f"{text}  {metrics[name]['value']:.2f} {units.get(name, 'control steps')} per episode")
     if metrics["min_separation_m"]["value"] is not None:
         print(f"Closest human   {metrics['min_separation_m']['value'] * 1000:.0f} mm on average")
     print(f"Episodes        {episodes['total']:,}: " + ", ".join(f"{episodes[k]:,} {k}" for k in RESULTS))

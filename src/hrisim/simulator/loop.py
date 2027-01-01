@@ -19,6 +19,7 @@ from hrisim.simulator.monitor import Monitor
 from hrisim.simulator.observe import DrivingModel, Dynamics, ModelGroup, ZonesGroup, robot_group
 from hrisim.simulator.physics import Physics
 from hrisim.simulator.sensing import Sensing
+from hrisim.simulator.separation import Separation
 from hrisim.simulator.zones import Zones
 
 MOST_DRAWS = 100
@@ -50,10 +51,12 @@ class Simulation:
         # Obstacles are measured like zones, but only to see whether an episode can begin like this.
         self.solid = Zones(config.solid, [None] * len(config.obstacles), None, self.robot, bodies, n, device) if config.obstacles else None
         self.monitor = Monitor(config.monitor, self.dt, n, device)
+        deceleration = config.monitor.joint_deceleration or self.robot.deceleration
+        self.separation = Separation(config.zones, self.zones, self.physics, self.robot, config.monitor.reaction_time_s, deceleration, device)
         if config.command == "body_velocity":
             self.drive = (FlightDrive if self.robot.rotors else WalkDrive if self.robot.walking else BodyDrive)(self.robot, self.physics.motors, self.dt)
         else:
-            self.drive = JointDrive(self.robot, self.physics.motors, (config.monitor.joint_deceleration or self.robot.deceleration) * self.dt, torque, config.command == "joint_position")
+            self.drive = JointDrive(self.robot, self.physics.motors, deceleration * self.dt, torque, config.command == "joint_position")
         self.sensing = Sensing(self.human, config.controller.rate_hz // config.human.sensing_rate_hz, n, device) if self.human else None
 
         context = dict(num_envs=n, device=self.device, period=self.period, robot=self.robot)
@@ -108,7 +111,7 @@ class Simulation:
     def ticks(self):
         """Fast loop: several physics steps under one command. Nothing here waits for the CPU."""
         for _ in range(self.config.ticks):
-            self.monitor.watch(self.metrics.wp.now, self.metrics.held_wp, self.drive.standing)
+            self.monitor.watch(self.metrics.wp.now, self.metrics.wp.room, self.metrics.held_wp, self.drive.standing)
             self.physics.weigh()
             self.drive.tick(self.monitor.stopping)
             if self.human:
@@ -118,9 +121,10 @@ class Simulation:
                 self.collisions.look()
             self.zones.move(self.metrics.held_wp, self.dt)
             self.zones.measure(self.physics.next_body_q_wp, self.metrics.wp.tick, 1, self.dt)
+            self.separation.take_off(self.physics.next_body_q_wp, self.physics.next_body_qd_wp, self.zones.body, self.zones.clearance_wp)
             if self.human:
                 self.human.separate(self.physics.next_body_q_wp, self.zones.links)
-            self.metrics.count(self.zones.clearance_wp)
+            self.metrics.count(self.zones.clearance_wp, self.separation.resume)
             self.physics.advance()
 
     def measure(self):
@@ -129,12 +133,14 @@ class Simulation:
             self.human.move(self.metrics.wp.tick, 0)
             self.human.separate(self.physics.body_q_wp, self.zones.links)
         self.zones.measure(self.physics.body_q_wp, self.metrics.wp.tick, 0, self.dt)
+        self.separation.take_off(self.physics.body_q_wp, self.physics.body_qd_wp, self.zones.body, self.zones.clearance_wp)
         if self.solid:
             self.solid.measure(self.physics.body_q_wp, self.metrics.wp.tick, 0, self.dt)
 
     def measure_as_seen(self):
         """Clearance from where the human was last seen to where the robot is now."""
         self.zones.measure(self.physics.body_q_wp, self.metrics.wp.tick, 0, self.dt, self.sensing.seen, self.zones.seen_wp)
+        self.separation.take_off(self.physics.body_q_wp, self.physics.body_qd_wp, self.sensing.seen, self.zones.seen_wp)
 
     def step(self):
         starting = self.reset()
@@ -268,7 +274,7 @@ class Simulation:
         self.ended = ended & going
         extra = self.task.extra_metrics()
         extra = torch.stack(list(extra.values()), 1) if extra else None
-        self.metrics.finish(self.ended, result, self.episode, self.draw, self.monitor.stops, extra)
+        self.metrics.finish(self.ended, result, self.episode, self.draw, self.monitor.stops, self.monitor.stopped, extra)
         self.episode += self.ended
         self.draw.masked_fill_(self.ended, 0)
 
