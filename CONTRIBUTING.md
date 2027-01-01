@@ -13,6 +13,24 @@ Work that is built but still has to be checked on a GPU waits in "Check on GPU" 
 
 The board is the GitHub Project "Backlog HRISIM". It is private, but issues are public: leave out personal data, passwords and anything else that not everyone may read.
 
+## Epics
+
+An epic is a large goal that takes several pieces of work. It is an issue with the label `epic` and a title that starts with "Epic:". It has the problem, the goal, the idea, what to watch out for and "Done when". "Blocked by" shows which epics have to come first.
+
+**Don't split an epic in advance.** Add sub-issues only once it is being worked on, and only those that are needed. Early plans change with what the first steps show.
+
+| Sub-issue | What it is for | Finished when |
+| --- | --- | --- |
+| `Research: ...` | Answer an open question, or try something small | The answer and its sources or measurements are in the issue |
+| `Implementation: ...` | Code, its automatic tests and its documentation | The tests pass |
+| `Testing: ...` | Checks beyond the automatic tests, such as whole runs | The results are in the issue |
+| `GPU testing: ...` | Speed, memory and full-size runs on a GPU | The measurements are in the issue |
+
+- **Small epics may need only one or two of them,** large ones several of the same kind.
+- **A draft card that an epic covers** is removed. Copy its text into a comment on the epic first.
+- **A sub-issue follows the rules above.** One for GPU testing waits in "Check on GPU" until a GPU is available.
+- **The epic** is "In progress" from its first sub-issue on. Close it when every point under "Done when" is checked or has an issue of its own.
+
 ## With the `gh` command
 
 ```sh
@@ -20,6 +38,11 @@ gh issue list --state all --search "words"                      # is there an is
 gh project item-list 3 --owner RatlingHitman136 --limit 200     # or a card?
 gh issue create --title "..." --body "..." --project "Backlog HRISIM"
 gh issue close <number> --comment "What was done and checked"
+
+gh issue list --label epic                                      # all epics
+gh issue create --title "Epic: ..." --body "..." --label epic --project "Backlog HRISIM"
+gh issue create --title "Research: ..." --body "..." --parent <epic> --project "Backlog HRISIM"
+gh issue edit <epic> --add-blocked-by <other epic>
 ```
 
 The status is easiest to change on the board itself. `gh project item-edit` can do it too.
