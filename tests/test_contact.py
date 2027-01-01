@@ -115,18 +115,73 @@ def test_a_held_object_adds_its_mass(device):
     assert (forces[0] > 1).all() and torch.allclose(forces[1] / forces[0], torch.tensor(more, device=device), rtol=1e-3)
 
 
-def test_passing_through_the_person_is_one_contact(device):
-    sim = Simulation(make_config(run={"episode_length_s": 5}, **SCENES["person"]), device)
-    while not (sim.human.separation <= 0).any():
+class Scene:
+    """Body parts placed by hand around an arm that stands still. Everything else of the person is far away."""
+
+    def __init__(self, device, **sections):
+        limits = {"hand": {**HAND, "limit": 280}, "head": {**HAND, "limit": 280}}
+        self.sim = sim = Simulation(make_config(human={**REACHING, "body_parts": limits}, controller={"type": "helpers:Still"}, **sections), device)
         sim.step()
-    inside, steps = sim.human.separation <= 0, 0
-    sim.contact.found["speed"][:] = 0.0
-    while inside.any():
-        assert (sim.contact.found["speed"][inside] == 0).all(), "nothing new as long as they overlap"
-        sim.step()
-        inside &= sim.human.separation <= 0
-        steps += 1
-    assert steps > 100
+        self.position, self.speed = wp.to_torch(sim.human.body.position), wp.to_torch(sim.human.body.linear)
+        self.position[:], self.speed[:] = 50.0, 0.0
+        wp.to_torch(sim.human.body.angular)[:] = 0.0
+        sim.contact.start(torch.ones(8, dtype=torch.bool, device=device))
+
+    def put(self, name, point, speed):
+        """Next to a point, moving toward it."""
+        i = HUMAN_LINKS.index(name)
+        self.position[:, i] = point + torch.tensor([0.05, 0, 0], device=point.device)
+        self.speed[:, i] = torch.tensor([-speed, 0, 0], device=point.device)
+
+    def look(self):
+        self.sim.human.separate(self.sim.physics.next_body_q_wp, self.sim.zones.links)
+        self.sim.contact.look(self.sim.metrics.held_wp)
+        return contact(self.sim)
+
+
+def test_a_hard_hit_counts_even_while_another_part_is_touched(device):
+    scene = Scene(device)
+    hand = scene.sim.robot_view.ee_position
+    scene.put("right_hand", hand, 0.05)
+    _, soft, part, over = scene.look()
+    assert (soft < 280).all() and (part == HUMAN_LINKS.index("right_hand")).all() and (over == 0).all()
+    scene.put("head", hand, 4.0)
+    _, hard, part, over = scene.look()
+    assert (hard > 280).all() and (part == HUMAN_LINKS.index("head")).all() and (over == 1).all()
+
+
+def test_every_link_counts_once_until_it_was_apart(device):
+    scene = Scene(device)
+    hand, i = scene.sim.robot_view.ee_position, HUMAN_LINKS.index("right_hand")
+    scene.put("right_hand", hand, 0.05)
+    first = scene.look()[0]
+    scene.put("right_hand", hand, 3.0)
+    assert torch.equal(scene.look()[0], first), "the same links still touch it"
+    small = scene.sim.human.radius[:, i].clone()
+    scene.sim.human.radius[:, i] = 0.3  # so it reaches links further up
+    second = scene.look()[0]
+    assert (second > first + 0.1).all(), "other links hit the same hand"
+    scene.sim.human.radius[:, i] = small
+    scene.put("right_hand", hand + 20, 0.0)
+    assert torch.equal(scene.look()[0], second)
+    scene.sim.contact.found["speed"][:] = 0.0
+    scene.put("right_hand", hand, 9.0)
+    assert torch.allclose(scene.look()[0], first * 180, rtol=1e-2), "it was apart, so this is a new contact"
+
+
+def test_an_object_that_is_gripped_while_it_touches_the_person_hits_nobody(device):
+    scene = Scene(device, task={"type": "pick_and_place"})
+    item = scene.sim.objects.position[:, 0] + 0
+    scene.sim.human.radius[:] = 0.03
+    scene.put("right_hand", item, 2.0)
+    assert scene.look()[0].isnan().all(), "the robot does not hold it"
+    scene.sim.grasp.held[:] = True
+    for _ in range(2):
+        assert scene.look()[0].isnan().all() and (scene.sim.human.separation <= 0).all()
+    scene.put("right_hand", item + 20, 0.0)
+    scene.look()
+    scene.put("right_hand", item, 2.0)
+    assert (scene.look()[0] > 0.1).all(), "now the robot pushes it into the hand"
 
 
 @pytest.mark.parametrize("limits, expected", [({}, None), ({"hand": 1e6}, 0), ({"hand": 1e-3}, 1)])

@@ -1,4 +1,4 @@
-"""How hard the robot hits the person: an estimate for the moment of first contact. See docs/interfaces/metrics.md#contact-with-the-person."""
+"""How hard the robot hits the person: an estimate for the moment in which they meet. See docs/interfaces/metrics.md#contact-with-the-person."""
 
 import torch
 import warp as wp
@@ -11,13 +11,16 @@ from hrisim.simulator.zones import LinkShapes, unheld
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster
 
 UNKNOWN = -1.0
+FIRST = {"touching": 0, "any": 0, "holds": 0, "speed": UNKNOWN, "force": UNKNOWN, "part": -1, "over": 0, "unjudged": 0}  # at the start of an episode
 
 
 @wp.struct
 class Hits:
     """The contacts of an episode so far. One row per environment."""
 
-    apart: wp.array(dtype=int)  # whether robot and person were apart after the last step
+    touching: wp.array3d(dtype=int)  # N x links x body parts: which pairs touched after the last step
+    any: wp.array(dtype=int)  # whether any of them did
+    holds: wp.array(dtype=int)  # whether the robot held an object after the last step
     speed: wp.array(dtype=float)  # the highest one, UNKNOWN without contact
     force: wp.array(dtype=float)  # the highest one, UNKNOWN if none could be calculated
     part: wp.array(dtype=int)  # that had the highest force, or else was touched first
@@ -37,29 +40,27 @@ def _look(
     center: wp.array(dtype=wp.vec3), links: LinkShapes, body: Body, radius: wp.array2d(dtype=float), length: wp.array2d(dtype=float),
     mass: wp.array(dtype=float), stiffness: wp.array(dtype=float), limit: wp.array(dtype=float), robot: float, carried: float, hits: Hits,
 ):  # fmt: skip
-    """Only the first touch says something: afterwards the robot passes through the person. So they have to be apart before the next one counts."""
+    """Every pair of robot link and body part counts when it meets, and again only after it was apart."""
     env = wp.tid()
     if held[env]:
         return
-    if separation[env] > 0.0:
-        hits.apart[env] = 1
-        return
-    if hits.apart[env] == 0:
-        return
-    hits.apart[env] = 0
-    moving = robot
-    if links.payload >= 0 and links.held[env]:
-        moving += carried
-    for i in range(radius.shape[1]):
-        low, speed = float(0.0), float(UNKNOWN)
-        half = wp.quat_rotate(body.orientation[env, i], wp.vec3(0.0, 0.0, 0.5 * length[env, i]))
-        for link in range(links.body.shape[0]):
-            if unheld(links, env, link):
-                continue
-            of = links.body[link]
+    holds = int(links.payload >= 0 and links.held[env])
+    gripped = holds == 1 and hits.holds[env] == 0
+    hits.holds[env] = holds
+    if separation[env] > 0.0 and hits.any[env] == 0:
+        return  # nearly always, so the search below costs nothing
+    hits.any[env] = int(separation[env] <= 0.0)
+    moving = robot + float(holds) * carried
+    for link in range(links.body.shape[0]):
+        of = links.body[link]
+        for i in range(radius.shape[1]):
+            low, speed = float(0.0), float(UNKNOWN)
+            half = wp.quat_rotate(body.orientation[env, i], wp.vec3(0.0, 0.0, 0.5 * length[env, i]))
+            p, q = body.position[env, i] - half, body.position[env, i] + half
             for c in range(links.first[link], links.first[link + 1]):
+                if unheld(links, env, link):
+                    continue
                 a, b = wp.transform_point(body_q[env, of], links.a[c]), wp.transform_point(body_q[env, of], links.b[c])
-                p, q = body.position[env, i] - half, body.position[env, i] + half
                 found = wp.closest_point_edge_edge(a, b, p, q, 1.0e-6)
                 gap = found[2] - links.radius[c] - radius[env, i]
                 if gap > low:
@@ -70,19 +71,23 @@ def _look(
                 touch = there - radius[env, i] * toward
                 person = body.linear[env, i] + wp.cross(body.angular[env, i], touch - body.position[env, i])
                 speed = wp.max(wp.dot(velocity(body_q, body_qd, center, env, of, touch) - person, toward), 0.0)
-        if speed < 0.0:
-            continue  # this part was not touched
-        hits.speed[env] = wp.max(hits.speed[env], speed)
-        force = float(UNKNOWN)
-        if stiffness[i] > 0.0:
-            force = impact(speed, moving, mass[i], stiffness[i])
-        if hits.part[env] < 0 or force > hits.force[env]:
-            hits.part[env] = i
-        hits.force[env] = wp.max(hits.force[env], force)
-        if limit[i] <= 0.0:
-            hits.unjudged[env] = 1
-        elif force > limit[i]:
-            hits.over[env] = 1
+            before = hits.touching[env, link, i]
+            hits.touching[env, link, i] = int(speed >= 0.0)
+            if speed < 0.0 or before == 1:
+                continue
+            if gripped and link == links.payload:
+                continue  # it touched the person already before it belonged to the robot
+            hits.speed[env] = wp.max(hits.speed[env], speed)
+            force = float(UNKNOWN)
+            if stiffness[i] > 0.0:
+                force = impact(speed, moving, mass[i], stiffness[i])
+            if hits.part[env] < 0 or force > hits.force[env]:
+                hits.part[env] = i
+            hits.force[env] = wp.max(hits.force[env], force)
+            if limit[i] <= 0.0:
+                hits.unjudged[env] = 1
+            elif force > limit[i]:
+                hits.over[env] = 1
 
 
 class Contact:
@@ -101,13 +106,14 @@ class Contact:
         self.values = [mass, stiffness, limit, float(moving) / 2, carried]  # half of the moving mass counts, as in ISO/TS 15066
         self.center = wp.clone(physics.model.body_com[:bodies])
         self.hits = Hits()
-        for name in ("apart", "speed", "force", "part", "over", "unjudged"):
-            setattr(self.hits, name, wp.zeros(physics.n, dtype=float if name in ("speed", "force") else int, device=device))
-        self.found = {name: wp.to_torch(getattr(self.hits, name)) for name in ("apart", "speed", "force", "part", "over", "unjudged")}
+        for name in FIRST:
+            shape = (physics.n, links.body.shape[0], len(HUMAN_LINKS)) if name == "touching" else physics.n
+            setattr(self.hits, name, wp.zeros(shape, dtype=float if name in ("speed", "force") else int, device=device))
+        self.found = {name: wp.to_torch(getattr(self.hits, name)) for name in FIRST}
 
     def start(self, starting):
-        for name, first in (("apart", 1), ("speed", UNKNOWN), ("force", UNKNOWN), ("part", -1), ("over", 0), ("unjudged", 0)):
-            self.found[name].masked_fill_(starting, first)
+        for name, first in FIRST.items():
+            self.found[name].masked_fill_(starting[:, None, None] if name == "touching" else starting, first)
 
     def look(self, held):
         """After every physics step, inside the recorded loop, once the separation is known."""

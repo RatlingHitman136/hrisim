@@ -35,7 +35,7 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `contact_speed_mps` | How fast robot and person came together when they [touched](#contact-with-the-person). The highest one, empty without contact |
 | `contact_force_n` | Estimated force of a contact, the highest one. Empty without contact, or without [values](run-config.md#human) for the body part |
 | `contact_part` | The body part with that force, such as `right_hand`. Without a force, the part that was touched first |
-| `contact_over_limit` | 1 if any contact was over the limit of its body part, 0 if all that were [counted](#contact-with-the-person) could be judged and none was. Otherwise empty |
+| `contact_over_limit` | 1 if any contact was over the limit of its body part, 0 if all were judged and none was. Otherwise empty |
 
 Speed, path and jerk are those of the end effector, or of the base for a robot without one.
 
@@ -47,7 +47,7 @@ A task can add columns of its own after these, such as `target_step_reached` in 
 
 ### Contact with the person
 
-The person cannot be pushed away, so the robot passes through them. Only the moment in which they meet says something. The next contact counts once they were fully apart again.
+The person cannot be pushed away, so the robot passes through them, and only the moment of meeting says something. Every pair of robot link and body part counts when it meets, and again once that pair was apart.
 
 The estimate follows power and force limiting, as in ISO/TS 15066:
 
@@ -68,8 +68,7 @@ The estimate follows power and force limiting, as in ISO/TS 15066:
 - **The real force.** On real arms the formula was more than 100 N too high in some places and more than 100 N too low in others. The authors advise against using it for the hand. It ignores the pose of the arm, and how the robot reacts to the touch.
 - **Being clamped.** A hand between robot and table cannot give way, which makes the force higher. The limit for that is lower too: half as much for the hand.
 - **Who caused it.** Only the speed between both counts. A person who walks into a standing robot gets a force as well.
-- **Other body parts hit during the same contact.** Only those touched in its first moment are judged. If the robot touches the hand softly and then, without leaving the person, hits the head hard, `contact_over_limit` can be 0. So `over_limit_rate` may be too low.
-- **What happens after the first touch.** A real person or robot would stop or turn away. Here both go on, so later contacts in the same episode are less meaningful.
+- **What happens after the first touch.** A real arm would be slowed down, stop or push the person away. Here it goes on at full speed, so it may reach the chest after the hand. That counts too, because a missed hit would be worse. So `contact_force_n` and `over_limit_rate` may include contacts that would not happen in reality.
 
 ## `summary.json`
 
