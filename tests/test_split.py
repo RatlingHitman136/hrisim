@@ -22,6 +22,7 @@ from hrisim.runs.folders import read_json
 from hrisim.runs.live import ALL_DONE
 from hrisim.runs.split import Split
 from hrisim.runs.viewer import Frames
+from hrisim.simulator.contact import OPEN, read
 from hrisim.simulator.loop import Simulation, SimulationError
 
 PERSON = {"type": "scripted", "motion": "reach", "speed": 1, "height": {"min": 1.5, "max": 1.9}}
@@ -61,6 +62,28 @@ def test_a_split_simulation_shows_the_same_as_a_whole_one(both):
         sim.step()
     alike(*both)
     assert both[1].metrics.totals["window"][3] < 1000
+
+
+def test_contacts_are_noted_for_an_environment_in_any_process(device):
+    """Somebody opens an environment in the first part, then one in the last, which must not get what the other one noted."""
+    human = {**PERSON, "speed": 1.5, "target": [0.25, 0.1, 0.5], "start_delay_s": 0}
+    config = make_config(run={"num_envs": 5, "episode_length_s": 1}, human=human)
+    whole, split, found = Simulation(config, device), Split(config, 3, device), []
+    try:
+        for env in (0, 4, -1):
+            for sim in (whole, split):
+                sim.noted.watch(OPEN, env)
+            a, b = [], []
+            for _ in range(100):  # one episode
+                for sim, notes in ((whole, a), (split, b)):
+                    sim.step()
+                    notes.append(read(sim.noted.take(OPEN).cpu().numpy(), "open")[0])
+            a, b = np.concatenate(a), np.concatenate(b)
+            assert np.allclose(a, b, atol=1e-3, equal_nan=True)
+            found.append(len(a))
+    finally:
+        split.close()
+    assert min(found[:2]) > 0 and found[2] == 0
 
 
 def test_zone_changes_reach_the_right_environments(both):

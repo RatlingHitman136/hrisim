@@ -47,6 +47,9 @@ def test_point_direction_and_speed_are_right(scene, device):
             turn = np.array(wp.quat_to_matrix(wp.quat(*map(float, get("orientation"))))).reshape(3, 3)
             inside = turn.T @ (point + toward * sim.human.radius[3, part].item() - get("position"))  # seen from the body part, whose axis is z
             assert np.abs(inside[:2]).max() < 2e-4 and abs(inside[2]) < sim.human.length[3, part].item() / 2 + 2e-4
+            bodies = wp.to_torch(sim.physics.body_q_wp)[3, :, :3].cpu().numpy()
+            near = [np.linalg.norm(bodies[sim.physics.body_names.index(link.body)] - point) for link in sim.robot.links]
+            assert near[int(hit[column["link"]])] < min(near) + 0.15, "the number is that of a link right there"
             person = get("linear") + np.cross(get("angular"), point - get("position"))
             robot = sim.physics.body_qd[3, sim.metrics.main, :3].cpu().numpy() if scene == "cart" else 0
             assert hit[column["speed_mps"]] == pytest.approx(max((robot - person) @ toward, 0), abs=2e-3)
