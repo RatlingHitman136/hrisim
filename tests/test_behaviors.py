@@ -67,6 +67,17 @@ def test_walks_arrive_at_the_calculated_time(device):
     assert sim.human.object.actor.idle().all() and (sim.human.object.actor.number() == 3).all()
 
 
+def test_the_slowest_controller_meets_the_same_person(device):
+    """Activities of 0.1 s, one after the other, are the hardest for it: the next one must be there in time."""
+    human = person([{"walk": [{"min": 1.5, "max": 1.9}, 1]}, *[{"wait": 0.1}] * 9], sensing_rate_hz=1)
+    logs = []
+    for rate in (12, 500):
+        sim = start(device, human, rate=rate, run={"num_envs": 4, "episode_length_s": 30}, physics={"rate_hz": 1500})
+        follow(sim, 8)
+        logs.append(sorted(map(tuple, sim.new_transitions()[0][0].tolist())))
+    assert logs[0] == logs[1] and len(logs[0]) > 100
+
+
 @pytest.mark.parametrize("human, hardest", [(person(), 25), (person(None, behavior={"type": "test_behaviors:Pauses"}), 25)], ids=["walks", "pauses"])
 def test_nothing_ever_jumps(human, hardest, device):
     """No part moves further in a step than its speed says, and no speed changes faster than `hardest`, in m/s²."""
@@ -176,11 +187,32 @@ def test_split_runs_have_the_same_person(device):
 
 def test_a_full_log_says_so(device):
     sim = start(device, person(None, behavior={"type": "test_behaviors:Nervous"}), run={"num_envs": 2, "episode_length_s": 30})
-    for _ in range(100):
+    for _ in range(120):
         sim.step()
     whole, real, lost = sim.new_transitions()[0]
-    assert len(whole) == len(real) == 128 and lost == 2 * 101 - 128
+    assert len(whole) == len(real) == 200 and lost == 2 * 121 - 200
     assert sim.new_transitions()[0][2] == 0
+
+
+def test_a_run_never_loses_entries(tmp_path, device):
+    """Even with a change in every control step. The parts of a split run are asked as often as a single one."""
+    config = make_config(human=person(None, behavior={"type": "test_behaviors:Nervous"}), run={"num_envs": 2, "episodes_per_env": 1, "episode_length_s": 0.6}, controller={"type": "helpers:Still", "rate_hz": 500}, output={"folder": str(tmp_path)})
+    for processes in (1, 2):
+        log = read(runner.run(config, device="cpu", processes=processes)[0])
+        assert log["lost"] == 0 and np.bincount(log["environment"]).tolist() == [301, 301], "one wait, and 300 changes"
+
+
+def test_starts_that_are_drawn_again_leave_nothing_in_the_log(device):
+    human = person([{"walk": [{"min": 1, "max": 2}, 1]}], repeat=False, position=[{"min": 0.2, "max": 1.6}, 0, -0.75])
+    sim = start(device, human, rate=100, run={"num_envs": 16, "episode_length_s": 30}, zones={"items": [{"name": "person", "attach_to": "human", "margin": 0.1}]})
+    draws = 0
+    while (sim.metrics.totals["tick"] < 2000).any():
+        sim.step()
+        draws = max(draws, sim.draw.max().item())
+    whole, real, _ = sim.new_transitions()[0]
+    assert draws > 1 and sorted(whole[:, 0].tolist()) == list(range(16)), "one walk each"
+    place = wp.to_torch(sim.human.body.position)[:, TORSO, :2].cpu()
+    assert torch.allclose(place[whole[:, 0].long()], real[:, :2], atol=1e-3), "the walk of the draw that counts"
 
 
 class Nervous(Behavior):
@@ -200,9 +232,10 @@ class Lost(Behavior):
         if self.params.what == "seconds":
             return actor.wait(actor.free(), value("seconds"))
         actor.start(actor.free(), "walk", torch.stack([value("target"), value("nothing")], 1), value("speed"))
+        actor.pace[:, 0] = value("pace")
 
 
-@pytest.mark.parametrize("what", ["target", "speed", "seconds"])
+@pytest.mark.parametrize("what", ["target", "speed", "seconds", "pace"])
 def test_what_is_not_a_number_is_reported(what, tmp_path, device):
     """The person stays where they are, which must not look like a robot that kept its distance."""
     sim = start(device, person(None, behavior={"type": "test_behaviors:Lost", "params": {"what": what}}), rate=100, run={"num_envs": 3, "episodes_per_env": 2, "episode_length_s": 1})
@@ -211,7 +244,7 @@ def test_what_is_not_a_number_is_reported(what, tmp_path, device):
         assert wp.to_torch(sim.human.body.position).isfinite().all()
     (warning,) = results.write(tmp_path, sim, {})["warnings"]
     log = read(tmp_path)
-    assert "gave 20 activities" in warning and set(log["environment"][~np.isfinite(log["amount"] + log["target"].sum(1))]) == {1}, "one every 0.1 s, for two seconds"
+    assert f"gave {2 if what == 'pace' else 20} orders" in warning and set(log["environment"][~np.isfinite(log["amount"] + log["target"].sum(1))]) == {1}, "one every 0.1 s, for two seconds. A pace is noted once per episode"
 
 
 def test_what_cannot_work_is_refused():
@@ -221,7 +254,7 @@ def test_what_cannot_work_is_refused():
     assert "only for motion" in problems(person(start_delay_s=1)) and "only for motion" in problems(person(target=[1, 0, 0]))
     assert "needs either walk or wait" in problems(person([{"walk": [1, 1], "wait": 1}])) and "speed is only for walk" in problems(person([{"wait": 1, "speed": 1}]))
     assert "at least 0.1" in problems(person([{"wait": 0}])) and "activities" in problems(person([]))
-    assert "at least 10" in problems(person(sensing_rate_hz=5), controller={"type": "joint_pd", "rate_hz": 5})
+    assert "at least 12" in problems(person(sensing_rate_hz=5), controller={"type": "joint_pd", "rate_hz": 10})
     assert "unknown person behavior" in problems(person(None, behavior={"type": "dance"}))
     config = make_config(human=person())
     again, found = check(config.resolved())

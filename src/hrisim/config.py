@@ -499,8 +499,8 @@ def check(raw, imports=True):
     if human and human.behavior:
         person_behavior, found = _prepare("person behavior", human.behavior, imports, "human.behavior")
         problems += found
-        if controller and controller.rate_hz < 10:  # an activity lasts at least 0.1 s, see simulator/objects.py
-            problems.append("controller.rate_hz: must be at least 10 for a person with a behavior, which decides once per control step")
+        if controller and controller.rate_hz < 12:  # clearly less than the 0.1 s of the shortest activity between two decisions, see simulator/objects.py
+            problems.append("controller.rate_hz: must be at least 12 for a person with a behavior, which decides once per control step")
     behaviors = []
     if zones:
         names = [name for zone in zones.items for name in zone.names]

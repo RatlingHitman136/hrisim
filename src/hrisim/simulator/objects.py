@@ -20,7 +20,7 @@ PACE = -2  # in the log: the behavior asked for another speed of the clock
 SHORTEST = 0.1  # seconds. Shorter activities take this long, so that the next one is always there in time, see `take`
 RAMP = 0.3  # seconds for the clock to go from standing still to its normal speed
 DRAWS = 8  # random numbers that one activity can use
-LOG = 64  # transitions per environment between two looks of the CPU. They come every 50 control steps
+LOG = 100  # transitions per environment and track between two looks of the CPU: 50 control steps, each with at most one activity and one change of pace
 
 
 @wp.struct
@@ -88,10 +88,14 @@ def _advance(held: wp.array(dtype=bool), tick: wp.array(dtype=int), episode: wp.
     t.began[env, track] = 0
     if held[env]:
         return
-    pace = wp.clamp(t.pace[env, track], 0.0, 1.0)
+    pace, wanted = wp.clamp(t.pace[env, track], 0.0, 1.0), t.pace[env, track]
+    if not wp.isfinite(wanted):  # a mistake in the behavior, which the results report. The clock goes on as before
+        pace = -1.0
     if pace != t.asked[env, track]:
         t.asked[env, track] = pace
-        write(log, first + env, episode[env], tick[env], track, t.number[env, track], PACE, wp.vec3(), pace)
+        write(log, first + env, episode[env], tick[env], track, t.number[env, track], PACE, wp.vec3(), wp.where(pace < 0.0, wp.nan, pace))
+    if pace < 0.0:
+        pace = 1.0 * t.rate[env, track]
     most = dt / RAMP
     t.rate[env, track] += wp.clamp(pace - t.rate[env, track], -most, most)
     before = 1.0 * t.clock[env, track]
@@ -200,7 +204,7 @@ class SceneObject:
             setattr(self.tracks, name, wp.zeros((num_envs, len(movements)), dtype=field.type.dtype, device=device))
             self.all[name] = wp.to_torch(getattr(self.tracks, name))
         self.log.count = wp.zeros(1, dtype=int, device=device)
-        self.log.whole, self.log.real = wp.zeros((num_envs * LOG, 6), dtype=int, device=device), wp.zeros((num_envs * LOG, 4), dtype=float, device=device)
+        self.log.whole, self.log.real = wp.zeros((num_envs * len(movements) * LOG, 6), dtype=int, device=device), wp.zeros((num_envs * len(movements) * LOG, 4), dtype=float, device=device)
         self.names = {movement.name: (track, kind) for track, several in enumerate(movements) for kind, movement in enumerate(several)}
         self.actor = Actor(self)
 

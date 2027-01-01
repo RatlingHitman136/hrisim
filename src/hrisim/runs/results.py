@@ -32,9 +32,9 @@ def write_transitions(folder, simulation):
     columns = dict(environment=env, episode=episode, step=step, number=number, activity=ACTIVITIES[kind], target=real[:, :3], amount=real[:, 3], whole=whole, real=real)
     with replacing(folder / HUMAN, "wb") as file:
         np.savez_compressed(file, **{name: values[order] for name, values in columns.items()}, lost=lost)
-    warnings = [f"at least {lost} entries are missing in {HUMAN}, because the person's behavior gave too many orders at once, or the run was interrupted while they were collected. Everything else is complete"] if lost else []
+    warnings = [f"at least {lost} entries are missing in {HUMAN}, because the run was interrupted while they were collected. Everything else is complete"] if lost else []
     if broken := int((~np.isfinite(real[order]).all(1)).sum()):
-        warnings.append(f"the person's behavior gave {broken} activities with a target, speed or time that is not a number. The person did not do them")
+        warnings.append(f"the person's behavior gave {broken} orders with a target, speed, time or pace that is not a number. The person ignored them")
     return warnings
 
 

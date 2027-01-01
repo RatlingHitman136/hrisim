@@ -58,10 +58,10 @@ class Hesitant(Behavior):
 ## Good to know
 
 - **Give the next activity early,** as soon as there is room. It starts at the exact moment in which the present one is over. If none is there, the person stands until one comes.
-- **Every activity lasts at least 0.1 s.** So the next one is always there in time, and the person does not depend on how often the controller decides. Controllers need at least 10 Hz for that.
+- **Every activity lasts at least 0.1 s.** So the next one is always there in time, and the person does not depend on how often the controller decides. Controllers need at least 12 Hz for that.
 - **What depends on `time` or changes `pace`** takes effect at the next control step, so it can differ slightly between controllers with different rates.
 - **`pace` changes gradually,** within 0.3 s from standing still to normal. The person slows down on their path, and can also freeze in the middle of a step.
 - **Use `actor.random`,** not `torch.rand`. Otherwise the same seed gives another person.
 - **Don't use `if` or `.item()` with tensors.** The computer would wait for the GPU at every step. `torch.where` does the same without waiting.
-- **A target, speed or time that is not a number** is skipped: the person stays for 0.1 s. The results then have a warning.
+- **A target, speed or time that is not a number** is skipped: the person stays for 0.1 s. Such a `pace` is ignored. The results then have a warning.
 - **The robot can't be seen here yet.** People who react to it are planned.
