@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import newton
 import numpy as np
@@ -108,6 +109,7 @@ class Viewer:
                 print(f"The viewer could not draw: {error}", flush=True)
 
     def draw(self, frame):
+        """Draws only what the frame says and remembers nothing, so that a recording can jump to any moment."""
         q, r, people = frame["body_q"], self.robot_bodies, len(frame["radius"])
         self.state.body_q.assign(np.concatenate([q[:r], q[r + people :]]).astype(np.float32))
         # A robot that moves around stays in the middle, and everything else is shifted instead. Moving the camera would
@@ -183,26 +185,38 @@ class Recorder:
             np.savez_compressed(file, frames=rows, robot=config.robot.type, objects=objects, obstacles=obstacles, **layout)
 
 
+class Recording:
+    """The recorded environment of a finished run, frame by frame."""
+
+    def __init__(self, folder):
+        from hrisim.config import Obstacle, find_class
+        from hrisim.scenario.tasks import Object
+
+        data = np.load(folder / "replay.npz")
+        self.rows, self.layout = data["frames"], Frames.__new__(Frames)
+        self.layout.bodies, self.layout.people, self.layout.slots = int(data["bodies"]), int(data["people"]), int(data["slots"])
+        objects = [Object(**o) for o in json.loads(str(data["objects"]))]
+        obstacles = [Obstacle(**o) for o in json.loads(str(data["obstacles"]))] if "obstacles" in data else []  # older recordings have none
+        self.scene = dict(robot=find_class("robot", str(data["robot"])), objects=objects, robot_bodies=int(data["robot_bodies"]), obstacles=obstacles)
+
+    def __len__(self):
+        return len(self.rows)
+
+    def frame(self, i):
+        """Everything to draw at this moment, whatever was shown before."""
+        return self.layout.unpack(self.rows[i])
+
+
 def replay(folder, port=None, speed=1.0):
     """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer."""
-    from types import SimpleNamespace
-
-    from hrisim.config import Obstacle, find_class
-    from hrisim.scenario.tasks import Object
-
-    data = np.load(folder / "replay.npz")
-    frames = Frames.__new__(Frames)
-    frames.bodies, frames.people, frames.slots = int(data["bodies"]), int(data["people"]), int(data["slots"])
-    objects = [Object(**o) for o in json.loads(str(data["objects"]))]
-    obstacles = [Obstacle(**o) for o in json.loads(str(data["obstacles"]))] if "obstacles" in data else []  # older recordings have none
-    shown = Viewer(find_class("robot", str(data["robot"])), objects, int(data["robot_bodies"]), port, obstacles)
-    rows = data["frames"]
+    recording = Recording(folder)
+    shown = Viewer(**recording.scene, port=port)
 
     def play():
-        while len(rows):
+        while len(recording):
             start, last = time.perf_counter(), -1.0
-            for row in rows:
-                frame = frames.unpack(row)
+            for i in range(len(recording)):
+                frame = recording.frame(i)
                 if frame["time"] < last:  # a new episode
                     start = time.perf_counter() - frame["time"] / speed
                 last = frame["time"]
@@ -212,4 +226,4 @@ def replay(folder, port=None, speed=1.0):
                 shown.show(frame)
 
     threading.Thread(target=play, daemon=True, name="replay").start()
-    return SimpleNamespace(viewer=shown, frames=len(rows))
+    return SimpleNamespace(viewer=shown, frames=len(recording))
