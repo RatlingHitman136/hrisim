@@ -12,6 +12,7 @@ from hrisim.robot.drive import BodyDrive, FlightDrive, JointDrive, WalkDrive, pu
 from hrisim.robot.kinematics import ForwardKinematics, InverseKinematics, PoseFollower
 from hrisim.simulator import randomness, statistics
 from hrisim.simulator.collisions import Collisions
+from hrisim.simulator.contact import Contact
 from hrisim.simulator.grasp import Grasp, box_capsule
 from hrisim.simulator.human import FAR, Human
 from hrisim.simulator.metrics import RESULTS, Metrics
@@ -74,7 +75,8 @@ class Simulation:
         extra = list(self.task.extra_metrics())
         target = config.run.target_precision
         most = target.max_rounds if target else config.run.episodes_per_env
-        self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra, self.collisions)
+        self.contact = Contact(config.human.body_parts, self.human, self.zones.links, self.physics, self.robot, objects[0].mass if objects else 0.0, device) if self.human else None
+        self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra, self.collisions, config.judges_contact)
         inverse = (lambda: InverseKinematics(self.robot, n, device)) if arm else None
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
@@ -124,6 +126,7 @@ class Simulation:
             self.separation.take_off(self.physics.next_body_q_wp, self.physics.next_body_qd_wp, self.zones.body, self.zones.clearance_wp)
             if self.human:
                 self.human.separate(self.physics.next_body_q_wp, self.zones.links)
+                self.contact.look(self.metrics.held_wp)
             self.metrics.count(self.zones.clearance_wp, self.separation.resume)
             self.physics.advance()
 
@@ -171,6 +174,8 @@ class Simulation:
             self.grasp.held.masked_fill_(starting, False)
         self.metrics.start(starting)
         self.monitor.start(starting)
+        if self.contact:
+            self.contact.start(starting)
         self.drive.start(starting)
         self.zones.reset(starting, self.draws.stream(randomness.ZONES), self.metrics.totals["tick"] * self.dt)
         for part in (self.controller, *self.filters):
@@ -274,7 +279,7 @@ class Simulation:
         self.ended = ended & going
         extra = self.task.extra_metrics()
         extra = torch.stack(list(extra.values()), 1) if extra else None
-        self.metrics.finish(self.ended, result, self.episode, self.draw, self.monitor.stops, self.monitor.stopped, extra)
+        self.metrics.finish(self.ended, result, self.episode, self.draw, self.monitor.stops, self.monitor.stopped, self.contact.columns() if self.contact else None, extra)
         self.episode += self.ended
         self.draw.masked_fill_(self.ended, 0)
 

@@ -7,7 +7,8 @@ import torch
 from hrisim.simulator.metrics import RESULTS, VALUES
 
 INVALID = RESULTS.index("invalid")
-METRICS = ("success_rate", "violation_rate", "collision_rate", "time_to_goal_s", *VALUES[2:])  # a task can add its own
+NOT_AVERAGED = ("draws", "duration_s", "contact_part", "contact_over_limit")
+METRICS = ("success_rate", "violation_rate", "collision_rate", "over_limit_rate", "time_to_goal_s", *(name for name in VALUES if name not in NOT_AVERAGED))  # a task can add its own
 
 
 def rate(hits, total):
@@ -36,12 +37,15 @@ def measure(metrics):
     valid = (result >= 0) & (result != INVALID)
     good, n, success = values[valid], int(valid.sum()), result == RESULTS.index("success")
     touched = good[:, VALUES.index("collision_s")]
+    over = good[:, VALUES.index("contact_over_limit")]
+    clear = ~torch.isnan(over) | torch.isnan(good[:, VALUES.index("contact_speed_mps")])  # judged, or no contact at all
     return {
         "success_rate": rate(int(success.sum()), n),
         "violation_rate": rate(int(violated[valid].sum()), n),
         "collision_rate": rate(int((touched > 0).sum()), int((~torch.isnan(touched)).sum())),  # nothing without obstacles
+        "over_limit_rate": rate(int((over > 0).sum()), int(clear.sum()) if metrics.judges_contact else 0),
         "time_to_goal_s": average(values[success][:, VALUES.index("duration_s")]),
-        **{name: average(good[:, i]) for i, name in enumerate(metrics.names) if i >= 2},
+        **{name: average(good[:, i]) for i, name in enumerate(metrics.names) if name not in NOT_AVERAGED},
     }
 
 

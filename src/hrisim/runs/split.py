@@ -69,7 +69,7 @@ class Split:
         self.human = SimpleNamespace(radius=s.radius, length=s.length) if config.human else None
         self.zones = SimpleNamespace(names=known["names"], attached=known["attached"], shape=s.clearance.shape, clearance=s.clearance, values=s.sizes, edit=self._edit,
                                      set=SimpleNamespace(**{name: wp.from_torch(shared[name]) for name in ("on", "turn", *PER_SLOT)}))  # fmt: skip
-        self.metrics = _Metrics(names=known["metrics"], main=known["main"], held=s.held, kept=(s.values, s.result, s.kept_zone),
+        self.metrics = _Metrics(names=known["metrics"], main=known["main"], held=s.held, judges_contact=config.judges_contact, kept=(s.values, s.result, s.kept_zone),
                                 totals={name: shared[name] for name in ("tick", "violated", "window", "window_near")})  # fmt: skip
         self.metrics.count_rounds(config.run.episodes_per_env)
 

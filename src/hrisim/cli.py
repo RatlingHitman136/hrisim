@@ -20,6 +20,8 @@ def show(summary):
         print(f"Violation rate  {percent(metrics['violation_rate'])}")
     if metrics["collision_rate"]["value"] is not None:
         print(f"Collision rate  {percent(metrics['collision_rate'])}")
+    if metrics["over_limit_rate"]["value"] is not None:
+        print(f"Over the limit  {percent(metrics['over_limit_rate'])}")
     if metrics["time_to_goal_s"]["value"] is not None:
         print(f"Time to goal    {metrics['time_to_goal_s']['value']:.2f} s")
     units = {"protective_stops": "times", "stopped_s": "s"}

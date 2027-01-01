@@ -17,6 +17,7 @@ HUMAN_LINKS = (
     "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand", "right_upper_arm", "right_lower_arm", "right_hand",
     "left_leg", "right_leg",
 )  # fmt: skip
+BODY_PARTS = tuple(dict.fromkeys(name.removeprefix("left_").removeprefix("right_") for name in HUMAN_LINKS))  # left and right are alike
 CLASSES = {
     "task": ("hrisim.scenario.tasks", "Task"), "controller": ("hrisim.robot.controllers", "Controller"),
     "filter": ("hrisim.robot.filters", "Filter"), "behavior": ("hrisim.scenario.zone_behaviors", "ZoneBehavior"), "robot": ("hrisim.robot.models", "Robot"),
@@ -190,6 +191,15 @@ class Obstacle(Params):
     heading: float = 0.0  # radians
 
 
+class BodyPart(Params):
+    """What the force of a contact is estimated from. No values are built in, because the table of the standard is not free."""
+
+    mass: float = Field(gt=0)  # kg
+    stiffness: float = Field(gt=0)  # N/m
+    limit: float | None = Field(None, gt=0)  # N, for a short impact
+    source: str = Field(min_length=1)  # where these values come from
+
+
 class Human(Params):
     type: Literal["scripted"]
     motion: Literal["reach", "walk_in", "walk_across"]
@@ -199,6 +209,7 @@ class Human(Params):
     position: Vector | None = None
     target: Vector | None = None
     sensing_rate_hz: int = Field(25, ge=1)
+    body_parts: dict[Literal[BODY_PARTS], BodyPart] = {}
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False, validate_default=True)
 
@@ -275,6 +286,11 @@ class Config:
     @property
     def episode_steps(self):
         return max(1, round(self.run.episode_length_s * self.controller.rate_hz))
+
+    @property
+    def judges_contact(self):
+        """Whether any body part has a limit for the force of a contact."""
+        return self.human is not None and any(part.limit for part in self.human.body_parts.values())
 
     @property
     def solid(self):
@@ -467,6 +483,8 @@ def check(raw, imports=True):
         problems.append("run.episode_length_s: shorter than one control step")
     if human and controller and controller.rate_hz % human.sensing_rate_hz:
         problems.append(f"human.sensing_rate_hz: controller.rate_hz, {controller.rate_hz}, is not a whole multiple of {human.sensing_rate_hz}")
+    if human and human.body_parts and robot and not robot.fixed_base:
+        problems.append(f"human.body_parts: the force of a contact can only be estimated for arms with a fixed base, because it is not known how much of the mass of '{section.type}' counts. The speed of contacts is measured without it")
     behaviors = []
     if zones:
         names = [name for zone in zones.items for name in zone.names]

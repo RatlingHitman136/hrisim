@@ -11,6 +11,7 @@ RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 VALUES = (
     "draws", "duration_s", "violated_share", "min_clearance_m", "speed_in_violation_mps", "min_separation_m", "speed_near_human_mps",
     "collision_s", "path_length_m", "effort_n2m2s", "energy_j", "rms_jerk_mps3", "clamped_steps", "missed_pose_steps", "filtered_steps", "no_safe_command_steps", "protective_stops", "stopped_s",
+    "contact_speed_mps", "contact_force_n", "contact_part", "contact_over_limit",
 )  # fmt: skip
 
 
@@ -72,9 +73,9 @@ def _count(
 
 
 class Metrics:
-    def __init__(self, num_envs, episodes, most, slots, physics, robot, human, near_distance, dt, period, device, extra=(), collisions=None):
-        """collisions: watches for contact with obstacles, or None without any. episodes: how many count per environment, at first. most: how many could. extra: names of the task's own metrics."""
-        self.names = VALUES + tuple(extra)
+    def __init__(self, num_envs, episodes, most, slots, physics, robot, human, near_distance, dt, period, device, extra=(), collisions=None, judges_contact=False):
+        """collisions: watches for contact with obstacles, or None without any. episodes: how many count per environment, at first. most: how many could. extra: names of the task's own metrics. judges_contact: whether there are limits for the force of a contact."""
+        self.names, self.judges_contact = VALUES + tuple(extra), judges_contact
         self.n, self.dt, self.period, self.physics, self.device, self.near_distance = num_envs, dt, period, physics, device, near_distance
         # The body whose motion counts: the end effector, or the base of a robot without one.
         self.main = physics.body_names.index(robot.end_effector) if robot.end_effector else 0
@@ -126,8 +127,8 @@ class Metrics:
         for total, happened in ((self.clamped, clamped), (self.missed, missed), (self.filtered, filtered), (self.no_safe, no_safe)):
             total += happened & going
 
-    def finish(self, finished, result, episode, draws, stops, stopped, extra=None):
-        """Write down the episodes that just ended, unless they are extra ones. stops, stopped: how often the robot had to stop, and for how many physics steps. extra: the task's own metrics, one column each."""
+    def finish(self, finished, result, episode, draws, stops, stopped, contact=None, extra=None):
+        """Write down the episodes that just ended, unless they are extra ones. stops, stopped: how often the robot had to stop, and for how many physics steps. contact: the columns about contact with the person, or None without one. extra: the task's own metrics, one column each."""
         t, steps = self.totals, (self.steps - 1).clamp(min=1)
         nothing = torch.full_like(t["low"], float("nan"))
         row = torch.stack([
@@ -149,6 +150,7 @@ class Metrics:
             self.no_safe.float(),
             stops.float(),
             stopped * self.dt,
+            *(contact or [nothing] * 4),
             *([] if extra is None else extra.float().unbind(1)),
         ], dim=1)  # fmt: skip
         values, results, zone = self.kept

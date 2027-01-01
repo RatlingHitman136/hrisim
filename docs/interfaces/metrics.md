@@ -32,6 +32,10 @@ One row per counted episode, so exactly `num_envs` × `episodes_per_env` rows, o
 | `no_safe_command_steps` | Control steps in which a filter found no safe command |
 | `protective_stops` | How often the monitor stopped the robot |
 | `stopped_s` | Time lost to these stops, from the start of braking until the robot may go on |
+| `contact_speed_mps` | How fast robot and person came together when they [touched](#contact-with-the-person). The highest one, empty without contact |
+| `contact_force_n` | Estimated force of a contact, the highest one. Empty without contact, or without [values](run-config.md#human) for the body part |
+| `contact_part` | The body part with that force, such as `right_hand`. Without a force, the part that was touched first |
+| `contact_over_limit` | 1 if any contact was over the limit of its body part, 0 if all were judged and none was. Otherwise empty |
 
 Speed, path and jerk are those of the end effector, or of the base for a robot without one.
 
@@ -40,6 +44,31 @@ Clearance, separation, collisions, speed, path, effort and energy are measured o
 **Effort was too high before 2026-12-26,** also in version 0.1: by 5 to 12% for the arm and by a third for the cart, because it counted torques that the motors did not give while a joint sped up. Do not compare it with that of older runs. All other values are unaffected.
 
 A task can add columns of its own after these, such as `target_step_reached` in `pick_and_place`. The summary averages them like the others.
+
+### Contact with the person
+
+The person cannot be pushed away, so the robot passes through them. Only the moment in which they meet says something. The next contact counts once they were fully apart again.
+
+The estimate follows power and force limiting, as in ISO/TS 15066:
+
+`F = v × √(µ × k)`, with `1/µ = 1/mr + 1/mh` and `mr = M/2 + mL`
+
+| Part | Meaning | Here |
+| --- | --- | --- |
+| `v` | Speed at which both come together | `contact_speed_mps`, measured at the point of contact, along the line between both surfaces |
+| `mh`, `k` | Mass and stiffness of the body part | From [`human.body_parts`](run-config.md#human) |
+| `M` | Mass of the moving parts of the robot | From its model file, without links that never move. 16.2 kg for the FR3 with its gripper |
+| `mL` | Mass of the payload | The object, while it is held. The gripper counts as part of the robot |
+
+**What it can tell:** whether one controller touches people faster, more often or at worse places than another, in the same scene.
+
+**What it cannot tell**
+
+- **Whether a contact is safe.** This is inspired by the standard, and does not make anything compliant with it. The formula comes from open papers that quote it ([interpretation](https://arxiv.org/abs/2203.02706), [measurements](https://arxiv.org/abs/2009.01036)), and was not checked against its text.
+- **The real force.** On real arms the formula was more than 100 N too high in some places and more than 100 N too low in others. The authors advise against using it for the hand. It ignores the pose of the arm, and how the robot reacts to the touch.
+- **Being clamped.** A hand between robot and table cannot give way, which makes the force higher. The limit for that is lower too: half as much for the hand.
+- **Who caused it.** Only the speed between both counts. A person who walks into a standing robot gets a force as well.
+- **What happens after the first touch.** A real person or robot would stop or turn away. Here both go on, so later contacts in the same episode are less meaningful.
 
 ## `summary.json`
 
@@ -62,7 +91,8 @@ Each metric has a `value`, the ends of its 95% confidence interval (`low`, `high
 | --- | --- |
 | `success_rate`, `violation_rate` | All valid episodes |
 | `collision_rate` | All valid episodes, if there are obstacles. An episode counts if the robot touched one at any time |
+| `over_limit_rate` | All valid episodes, if any body part has a limit. Episodes without contact count as not over. Those with a contact that could not be judged are left out, and a warning says how many, because the rate may then be too low |
 | `time_to_goal_s` | Successful episodes |
-| Every other number in `episodes.csv` under the same name, such as `min_separation_m` or `filtered_steps` | Average over all valid episodes that have the value |
+| Every other number in `episodes.csv` under the same name, such as `min_separation_m` or `filtered_steps`, except for `contact_part` and `contact_over_limit` | Average over all valid episodes that have the value |
 
 Rates use the Wilson interval, which stays sensible near 0% and 100%. Averages use the mean plus or minus 1.96 standard errors.
