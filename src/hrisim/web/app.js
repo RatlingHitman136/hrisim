@@ -19,6 +19,9 @@ let live = null         // the connection to the shown run while it goes on
 let grid = null         // the newest grid message
 let zones = null        // the newest zones message
 let curve = []          // the last clearances of the open environment
+let recording = null    // the length and the episodes of the recording that is open
+let played = null       // the newest message about where it is
+let tries = 0           // how often to look again for a recording that is being opened
 let tiles = { size: 0, columns: 1 }
 
 function make(tag, text, attributes = {}) {
@@ -115,11 +118,12 @@ function showPage() {
 
 function leave() {
   const old = live
-  run = live = grid = zones = null
+  run = live = grid = zones = recording = played = null
   curve = []
   old?.close()
-  $("view").hidden = true
+  $("view").hidden = $("player").hidden = true
   $("view").removeAttribute("src")
+  $("player-note").textContent = ""
 }
 
 async function showRun(id) {
@@ -155,8 +159,7 @@ async function showRun(id) {
   $("pick").hidden = $("live").hidden = !running
   $("one").hidden = !running && run.recorded_env === null
   $("play").hidden = running || run.recorded_env === null
-  $("play").textContent = `Play the recording of environment ${run.recorded_env}`
-  $("one-title").textContent = running ? "Open environment" : "Recording"
+  $("one-title").textContent = running ? "Open environment" : `Recording of environment ${run.recorded_env}`
   $("env").max = (run.num_envs ?? 1) - 1
   if (!before || before.id !== id || before.state !== run.state) $("shown").value = running ? "now" : "last"
   $("zones").replaceChildren()
@@ -196,11 +199,17 @@ function listen() {
   const id = run.id, socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/runs/${id}/live`)
   live = socket
   socket.onopen = openEnvironment
-  socket.onclose = () => { if (live === socket) { live = null; refresh() } }   // it is over, or the server went away
+  socket.onclose = () => {
+    if (live !== socket) return
+    live = null
+    if (run.state === "running") refresh()   // it is over, or the server went away
+    else if (recording) closeRecording()
+    else if (--tries > 0) setTimeout(() => { if (run?.id === id && !live && !$("view").hidden) listen() }, 500)   // it is still being opened
+  }
   socket.onmessage = event => {
     if (live !== socket) return
     const message = JSON.parse(event.data)
-    ;({ progress: showProgress, grid: m => { grid = m; drawGrid() }, env: showEnvironment, zones: showZones, answer: showAnswer })[message.type]?.(message)
+    ;({ progress: showProgress, grid: m => { grid = m; drawGrid() }, env: showEnvironment, zones: showZones, answer: showAnswer, recording: showRecording, player: showPlayer })[message.type]?.(message)
   }
 }
 
@@ -313,7 +322,13 @@ function openEnvironment() {
 }
 
 $("pick").onsubmit = event => { event.preventDefault(); location.hash = `${run.id}/${$("env").value}` }
-$("play").onclick = () => { $("view").src = `api/runs/${run.id}/viewer/`; $("view").hidden = false }
+$("play").onclick = () => {
+  $("view").src = `api/runs/${run.id}/viewer/`
+  $("view").hidden = false
+  $("player-note").textContent = ""
+  tries = 120
+  if (!live) listen()
+}
 
 function showEnvironment(m) {
   if (m.env !== env) return
@@ -335,6 +350,97 @@ function showEnvironment(m) {
   $("curve-top").textContent = known.length ? (high * 1000).toFixed(0) : ""
   $("curve-low").textContent = known.length ? (low * 1000).toFixed(0) : ""
 }
+
+// ---------- The recording of a run that is over ----------
+// All browsers share one replay. So everything here only asks, and what comes back is shown.
+
+let at = 0              // the frame that is shown
+let asked = null        // the frame asked for last, and until when older messages are not believed
+let dragging = null     // while the bar is held: whether to play on afterwards
+
+function showRecording(m) {
+  recording = m
+  asked = dragging = null
+  $("play").hidden = true                                  // from here on there are better controls
+  $("player").hidden = !m.frames
+  if (!m.frames) $("player-note").textContent = "The recording is empty, because the run was stopped too early."
+  $("episode").replaceChildren(...m.episodes.map((e, i) => make("option", `${e.episode + 1} of ${m.episodes.length}: ${e.result ?? "not finished"}`, { value: i })))
+  $("speed").replaceChildren(...m.speeds.map(speed => make("option", ({ .25: "¼", .5: "½" }[speed] ?? speed) + "×", { value: speed })))
+}
+
+function closeRecording() {
+  recording = played = null
+  $("view").hidden = $("player").hidden = true
+  $("view").removeAttribute("src")                         // otherwise it would try to connect for ever
+  $("play").hidden = false
+  $("player-note").textContent = "This recording was closed, because another one was opened or the server stopped."
+}
+
+function showPlayer(m) {
+  played = m
+  const length = recording.episodes[episodeOf(m.frame)].duration_s
+  $("moment").textContent = `${m.time_s.toFixed(1)} s of ${length.toFixed(1)} s`
+  $("bar").setAttribute("aria-valuetext", $("moment").textContent)
+  if (dragging !== null) return
+  $("toggle").textContent = m.playing ? "Pause" : "Play"
+  if (Number($("speed").value) !== m.speed) $("speed").value = m.speed
+  if (asked && m.sought !== asked.frame && performance.now() < asked.until) return   // sent before it knew, so the bar would jump back
+  asked = null
+  place(m.frame)
+}
+
+const episodeOf = frame => recording.episodes.findLastIndex(e => e.first <= frame)
+
+function place(frame) {
+  const i = episodeOf(frame), { first, frames } = recording.episodes[i]
+  at = frame
+  $("bar").max = frames - 1
+  $("bar").value = frame - first
+  if (Number($("episode").value) !== i) $("episode").value = i
+}
+
+function seek(frame) {
+  asked = { frame: Math.max(0, Math.min(frame, recording.frames - 1)), until: performance.now() + 1000 }
+  send({ seek: asked.frame })
+  place(asked.frame)
+}
+
+function step(frames) {
+  if (played.playing) send({ play: false })
+  seek(at + frames)
+}
+
+const toEpisode = i => seek(recording.episodes[(i + recording.episodes.length) % recording.episodes.length].first)   // after the last one comes the first
+
+$("toggle").onclick = () => send({ play: !played.playing })
+$("back").onclick = () => step(-1)
+$("forward").onclick = () => step(1)
+$("before").onclick = () => toEpisode(episodeOf(at) - 1)
+$("after").onclick = () => toEpisode(episodeOf(at) + 1)
+$("episode").onchange = () => toEpisode(Number($("episode").value))
+$("speed").onchange = () => send({ speed: Number($("speed").value) })
+$("bar").oninput = () => seek(recording.episodes[episodeOf(at)].first + Number($("bar").value))
+$("bar").onpointerdown = () => {                           // it must not run away from the hand
+  dragging = played.playing
+  if (dragging) send({ play: false })
+}
+for (const over of ["pointerup", "pointercancel", "blur"]) addEventListener(over, () => {
+  if (dragging) send({ play: true })
+  dragging = null
+})
+
+function playerKeys(event) {
+  const inView = event.view !== window, on = event.target
+  if (!recording?.frames || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+  if (on.closest("input, select, textarea") && !(on === $("bar") && event.key === " ")) return
+  if (event.key === " " && !on.closest("button, a, summary")) $("toggle").click()
+  else if (event.key === "ArrowLeft" && !inView) step(-1)  // in the 3D view they move the camera
+  else if (event.key === "ArrowRight" && !inView) step(1)
+  else return
+  event.preventDefault()
+}
+addEventListener("keydown", playerKeys)
+$("view").onload = () => $("view").contentWindow.addEventListener("keydown", playerKeys)   // its own document, so keys pressed there don't arrive here
 
 // ---------- Zones ----------
 

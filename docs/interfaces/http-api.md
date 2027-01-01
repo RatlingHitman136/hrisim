@@ -59,8 +59,8 @@ A run is identified by the name of its folder, such as `reach-zones-20261215-103
 | `GET /api/runs/{id}/grid` | The newest grid, see below. For a run that is over, it comes from `episodes.csv` |
 | `GET /api/runs/{id}/files/{name}` | `episodes.csv`, `summary.json`, `config.yaml`, `config.resolved.yaml`, `changes.jsonl` or `log.txt` |
 | `GET /api/examples` | The examples that ship with the tool and those in your own `examples` folder, to start from |
-| `WebSocket /api/runs/{id}/live` | The run's live connection, see below |
-| `/api/runs/{id}/viewer/` | The 3D view of the open environment. For a run that is over, a replay of its recorded environment. One replay plays at a time |
+| `WebSocket /api/runs/{id}/live` | The run's live connection, see below. For a run that is over, the [controls of its recording](#controlling-a-recording), as long as that is open |
+| `/api/runs/{id}/viewer/` | The 3D view of the open environment. For a run that is over, this starts a replay of its recorded environment. One replay plays at a time, so opening another one ends the first |
 | `/mlflow/` | The MLflow interface, for looking only |
 
 Errors are JSON: `{"error": "<what went wrong, for people>"}`. A refused config also has `problems`, a list.
@@ -98,6 +98,26 @@ Each change applies to all environments, or only to those listed in `"envs": [0,
 - A zone that follows the human or has a behavior can only change `margin` and `on`, and a behavior may overwrite them.
 - Only keep-out zones that stay in the environment can be added: no human, behavior or half space.
 - Changes are written to `changes.jsonl` with their simulated time, and the results are marked as edited.
+
+### Controlling a recording
+
+Once the 3D view of a run that is over has been opened, its live connection moves through the recording. Opening only this connection never starts a replay: it is refused until there is one, which takes some seconds.
+
+| Type | When | Fields |
+| --- | --- | --- |
+| `recording` | Once, after connecting | `frames`, how many there are. `speeds` that can be chosen. `episodes`, each with its number `episode`, its `first` frame, its `frames`, `duration_s`, and its `result`, or `null` if it was not finished |
+| `player` | When something changes, up to 20 times per second | `frame`, `time_s` in its episode, `playing`, `speed`, and `sought`, the frame that somebody asked for last |
+| `answer` | After a request that makes no sense | As above, with `ok` false |
+
+| Request | What it does |
+| --- | --- |
+| `{"seek": 120}` | Shows this frame, counted from 0 over all episodes. It goes on from there, or stays if the replay is paused |
+| `{"play": false}` | Pauses, and `true` goes on |
+| `{"speed": 0.5}` | Plays at half the normal speed |
+
+- **A moment is the number of a frame, not a time,** because several frames have the time 0 while the robot waits for a fair start. Frames are usually 50 ms apart.
+- **Everybody who watches shares one replay,** so they move it together.
+- **After the last episode** it starts again with the first.
 
 ## Files in a run folder
 
