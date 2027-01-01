@@ -78,8 +78,9 @@ class Simulation:
         extra = list(self.task.extra_metrics())
         target = config.run.target_precision
         most = target.max_rounds if target else config.run.episodes_per_env
-        self.contact = Contact(config.human.body_parts, self.human, self.zones.links, self.physics, self.robot, objects[0].mass if objects else 0.0, device) if self.human else None
         self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra, self.collisions, config.judges_contact)
+        self.contact = Contact(config.human.body_parts, self.human, self.zones.links, self.physics, self.robot, objects[0].mass if objects else 0.0, self.metrics.wp.tick, wp.from_torch(self.episode), device) if self.human else None
+        self.noted = self.contact.noted if self.contact else None  # single contacts, for the live view and the recording
         inverse = (lambda: InverseKinematics(self.robot, n, device)) if arm else None
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]

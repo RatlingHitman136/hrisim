@@ -1,5 +1,6 @@
 """How hard the robot hits the person: an estimate for the moment in which they meet. See docs/interfaces/metrics.md#contact-with-the-person."""
 
+import numpy as np
 import torch
 import warp as wp
 
@@ -12,6 +13,19 @@ wp.set_module_options({"enable_backward": False})  # no gradients needed, so it 
 
 UNKNOWN = -1.0
 FIRST = {"touching": 0, "any": 0, "holds": 0, "speed": UNKNOWN, "force": UNKNOWN, "part": -1, "over": 0, "unjudged": 0}  # at the start of an episode
+
+# What is noted of a single contact. step: physics steps of the episode so far. link: as in the robot's `links`. part: as in HUMAN_LINKS. x, y, z: on the
+# surface of that part. toward: where the robot pushes, of length 1. force_n and over_limit are NaN if they are not known.
+NOTED = ("episode", "step", "link", "part", "x", "y", "z", "toward_x", "toward_y", "toward_z", "speed_mps", "force_n", "over_limit")
+OPEN, RECORDED = range(2)  # the two environments of which every contact is noted. They can be the same one
+ROOM = 256  # contacts of each between two looks, which come 20 times per second
+
+
+@wp.struct
+class Notes:
+    env: wp.array(dtype=int)  # which ones, or -1
+    count: wp.array(dtype=int)  # contacts since the last look, also those without room
+    rows: wp.array3d(dtype=float)
 
 
 @wp.struct
@@ -34,11 +48,33 @@ def impact(speed: float, robot: float, person: float, stiffness: float) -> float
     return speed * wp.sqrt(stiffness / (1.0 / robot + 1.0 / person))
 
 
+@wp.func
+def note(notes: Notes, env: int, episode: int, step: int, link: int, part: int, point: wp.vec3, toward: wp.vec3, speed: float, force: float, over: float):
+    for i in range(2):
+        if notes.env[i] != env:
+            continue
+        row = 1 * notes.count[i]  # only this environment writes here
+        notes.count[i] = row + 1
+        if row >= notes.rows.shape[1]:
+            continue  # `read` reports it
+        notes.rows[i, row, 0] = float(episode)
+        notes.rows[i, row, 1] = float(step)
+        notes.rows[i, row, 2] = float(link)
+        notes.rows[i, row, 3] = float(part)
+        for k in range(3):
+            notes.rows[i, row, 4 + k] = point[k]
+            notes.rows[i, row, 7 + k] = toward[k]
+        notes.rows[i, row, 10] = speed
+        notes.rows[i, row, 11] = force
+        notes.rows[i, row, 12] = over
+
+
 @wp.kernel
 def _look(
     held: wp.array(dtype=bool), separation: wp.array(dtype=float), body_q: wp.array2d(dtype=wp.transform), body_qd: wp.array2d(dtype=wp.spatial_vector),
     center: wp.array(dtype=wp.vec3), links: LinkShapes, body: Body, radius: wp.array2d(dtype=float), length: wp.array2d(dtype=float),
-    mass: wp.array(dtype=float), stiffness: wp.array(dtype=float), limit: wp.array(dtype=float), robot: float, carried: float, hits: Hits,
+    mass: wp.array(dtype=float), stiffness: wp.array(dtype=float), limit: wp.array(dtype=float), robot: float, carried: float,
+    tick: wp.array(dtype=int), episode: wp.array(dtype=int), notes: Notes, hits: Hits,
 ):  # fmt: skip
     """Every pair of robot link and body part counts when it meets, and again only after it was apart."""
     env = wp.tid()
@@ -54,7 +90,7 @@ def _look(
     for link in range(links.body.shape[0]):
         of = links.body[link]
         for i in range(radius.shape[1]):
-            low, speed = float(0.0), float(UNKNOWN)
+            low, speed, point, push = float(0.0), float(UNKNOWN), wp.vec3(), wp.vec3()
             half = wp.quat_rotate(body.orientation[env, i], wp.vec3(0.0, 0.0, 0.5 * length[env, i]))
             p, q = body.position[env, i] - half, body.position[env, i] + half
             for c in range(links.first[link], links.first[link + 1]):
@@ -71,6 +107,7 @@ def _look(
                 touch = there - radius[env, i] * toward
                 person = body.linear[env, i] + wp.cross(body.angular[env, i], touch - body.position[env, i])
                 speed = wp.max(wp.dot(velocity(body_q, body_qd, center, env, of, touch) - person, toward), 0.0)
+                point, push = touch, toward
             before = hits.touching[env, link, i]
             hits.touching[env, link, i] = int(speed >= 0.0)
             if speed < 0.0 or before == 1:
@@ -84,17 +121,47 @@ def _look(
             if hits.part[env] < 0 or force > hits.force[env]:
                 hits.part[env] = i
             hits.force[env] = wp.max(hits.force[env], force)
+            over = float(wp.nan)
             if limit[i] <= 0.0:
                 hits.unjudged[env] = 1
             elif force > limit[i]:
                 hits.over[env] = 1
+                over = 1.0
+            else:
+                over = 0.0
+            note(notes, env, episode[env], tick[env] + 1, link, i, point, push, speed, wp.where(force < 0.0, wp.nan, force), over)
+
+
+class Noted:
+    """Every single contact of two environments, for those who look at them."""
+
+    def __init__(self, env, count, rows):
+        self.env, self.count, self.rows = env, count, rows
+
+    def watch(self, which, env):
+        """From now on, note the contacts of this environment for OPEN or RECORDED. env: -1 for none."""
+        self.env[which], self.count[which] = env, 0
+
+    def take(self, which):
+        """What was noted since the last time, as one row of numbers for `read`. This does not wait for the GPU."""
+        taken = torch.cat([self.count[which : which + 1].float(), self.rows[which].flatten()])
+        self.count[which] = 0
+        return taken
+
+
+def read(taken, whose):
+    """The contacts in a row of numbers, K x NOTED, and how many had no room. whose: for the message about those."""
+    count = int(taken[0])
+    if (lost := max(count - ROOM, 0)) > 0:
+        print(f"{lost} contacts of the {whose} environment are not shown, because there were too many at once. The results are complete", flush=True)
+    return np.array(taken[1:].reshape(ROOM, len(NOTED))[:count]), lost
 
 
 class Contact:
     """Watches where and how fast the robot touches the person."""
 
-    def __init__(self, parts, human, links, physics, robot, carried, device):
-        """parts: the `body_parts` of the config. links: the robot's shapes. carried: mass of the object that can be held, in kg."""
+    def __init__(self, parts, human, links, physics, robot, carried, tick, episode, device):
+        """parts: the `body_parts` of the config. links: the robot's shapes. carried: mass of the object that can be held, in kg. tick, episode: of each environment."""
         self.human, self.links, self.physics, self.device = human, links, physics, device
         known = [parts.get(name.removeprefix("left_").removeprefix("right_")) for name in HUMAN_LINKS]
         floats = lambda values: wp.array([float(v) for v in values], dtype=float, device=device)
@@ -109,6 +176,10 @@ class Contact:
         for name in FIRST:
             shape = (physics.n, links.body.shape[0], len(HUMAN_LINKS)) if name == "touching" else physics.n
             setattr(self.hits, name, wp.zeros(shape, dtype=float if name in ("speed", "force") else int, device=device))
+        self.tick, self.episode, self.notes = tick, episode, Notes()
+        self.notes.env, self.notes.count = wp.full(2, -1, dtype=int, device=device), wp.zeros(2, dtype=int, device=device)
+        self.notes.rows = wp.zeros((2, ROOM, len(NOTED)), dtype=float, device=device)
+        self.noted = Noted(*(wp.to_torch(a) for a in (self.notes.env, self.notes.count, self.notes.rows)))
         self.found = {name: wp.to_torch(getattr(self.hits, name)) for name in FIRST}
 
     def start(self, starting):
@@ -119,8 +190,8 @@ class Contact:
         """After every physics step, inside the recorded loop, once the separation is known."""
         h, p = self.human, self.physics
         shapes = [wp.from_torch(h.radius), wp.from_torch(h.length)]
-        inputs = [held, h.separation_wp, p.next_body_q_wp, p.next_body_qd_wp, self.center, self.links, h.body, *shapes, *self.values]
-        wp.launch(_look, p.n, inputs=inputs, outputs=[self.hits], device=self.device)
+        inputs = [held, h.separation_wp, p.next_body_q_wp, p.next_body_qd_wp, self.center, self.links, h.body, *shapes, *self.values, self.tick, self.episode]
+        wp.launch(_look, p.n, inputs=inputs, outputs=[self.notes, self.hits], device=self.device)
 
     def columns(self):
         """Speed, force, body part, and 1 or 0 for over the limit or not. NaN where it is not known."""

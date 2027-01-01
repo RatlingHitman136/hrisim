@@ -11,13 +11,15 @@ import queue
 import threading
 import time
 
+import numpy as np
 import torch
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
+from hrisim.simulator.contact import NOTED, OPEN, read
 from hrisim.simulator.metrics import RESULTS
 from hrisim.simulator.statistics import rate
-from hrisim.runs.viewer import Frames
+from hrisim.runs.viewer import SHOWN_S, Frames
 from hrisim.simulator.zones import NOT_VALID
 
 UPDATES_PER_SECOND = 20
@@ -113,6 +115,7 @@ class Live:
         self.sim, self.channel, self.viewer, self.log = simulation, channel, viewer, log
         self.frames, self.open, self.changes = Frames(simulation), 0, []
         self.shown = self.counted = 0.0
+        self.noting, self.hits = -1, []  # the environment whose contacts are noted, and when each was first seen
         self.has_objects = simulation.objects.position.shape[1] > 0
 
     def handle(self, simulated_s):
@@ -161,6 +164,10 @@ class Live:
             self.channel.send("progress", self.progress(simulated_s, real_s))
             self.channel.send("grid", self.grid())
         watched = self.channel.watched or (self.viewer is not None and self.viewer.watched)
+        env = self.open if watched else -1
+        if self.sim.noted and env != self.noting:  # so nothing from before, or from another environment, is ever shown
+            self.noting, self.hits = env, []
+            self.sim.noted.watch(OPEN, env)
         if watched and now - self.shown >= 1 / UPDATES_PER_SECOND:
             self.shown = now
             self.send_env()
@@ -197,12 +204,18 @@ class Live:
         target = sim.objects.position[env, 0] if self.has_objects else sim.physics.body_q[env, main, :3]
         numbers = torch.stack([
             totals["window"][env], totals["window_near"][env], sim.physics.body_qd[env, main, :3].norm(), (target - sim.task.goal()[0][env]).norm(),
-            sim.episode[env].float(), (totals["violated"][env] > 0).float(),
+            sim.episode[env].float(), (totals["violated"][env] > 0).float(), sim.ended[env].float(),
         ])  # fmt: skip
-        row = torch.cat([numbers, self.frames.pack(env)]).cpu().numpy()
+        hits = [sim.noted.take(OPEN)] if sim.noted else []
+        row = torch.cat([numbers, self.frames.pack(env), *hits]).cpu().numpy()
         totals["window"][env] = NOT_VALID
         totals["window_near"][env] = NOT_VALID
-        frame = self.frames.unpack(row[6:])
+        frame = self.frames.unpack(row[7 : 7 + self.frames.size])
+        if hits:
+            episode = row[4] - row[6]  # once an episode ended, `sim.episode` is the next one, while the frame still shows the old one
+            self.hits += [(self.shown, hit) for hit in read(row[7 + self.frames.size :], "open")[0]]
+            self.hits = [(seen, hit) for seen, hit in self.hits if self.shown - seen < SHOWN_S and hit[0] == episode]
+            frame["contacts"] = np.array([hit for _, hit in self.hits]).reshape(-1, len(NOTED))
         if self.viewer is not None:
             self.viewer.show(frame)
         self.channel.send("env", {

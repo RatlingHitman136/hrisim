@@ -110,7 +110,21 @@ Next to the [results](metrics.md):
 | `changes.jsonl` | One line per zone change: `time_s` and the `change` |
 | `checkpoint.npz` | What a run needs to go on. A finished run has none |
 | `human.npz` | What the person did, if they have a behavior. See [metrics.md](metrics.md#humannpz) |
-| `replay.npz` | The recorded environment, 20 frames per simulated second. `hrisim replay <folder>` shows it |
+| `replay.npz` | The recorded environment, 20 frames per simulated second, and every [contact with the person](#contacts-in-a-recording). `hrisim replay <folder>` shows it |
+
+### Contacts in a recording
+
+`contacts` in `replay.npz` has one row per contact, in the order in which they happened. `contact_columns` names its columns:
+
+| Column | Content |
+| --- | --- |
+| `episode`, `step` | The episode, and how many physics steps of it were done when they touched. `step` times `step_s`, which is in the file too, gives the seconds |
+| `link`, `part` | Number of the robot link, in the order of the robot's `links`, and of the body part, from 0: head, torso, left upper arm, left lower arm, left hand, the same three on the right, left leg, right leg |
+| `x`, `y`, `z` | The point of contact, on the surface of the body part |
+| `toward_x`, `toward_y`, `toward_z` | Where the robot pushes, with length 1 |
+| `speed_mps`, `force_n`, `over_limit` | As in [`episodes.csv`](metrics.md#contact-with-the-person), but for this contact alone. Not a number if it is not known |
+
+`contacts_lost` says how many had no room, which should be 0. Recordings from before this was added have none of these.
 
 ## MLflow
 
