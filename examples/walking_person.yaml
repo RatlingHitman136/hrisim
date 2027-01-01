@@ -1,0 +1,36 @@
+# A person walks between places around the robot, and waits at each. Some of them are within its reach.
+# They don't look at the robot, so every controller meets exactly the same person.
+schema: 1
+run:
+  name: walking-person
+  seed: 1
+  num_envs: 1024
+  episodes_per_env: 5
+  episode_length_s: 15
+robot:
+  type: franka_fr3
+  start_noise: 0.2
+task:
+  type: reach
+  params: {hold_s: 10}  # stay at the goal, so that the person has time to come close
+controller:
+  type: joint_pd
+human:
+  type: scripted
+  height: {min: 1.6, max: 1.9}
+  speed: {min: 0.8, max: 1.4}
+  position: [2.0, {min: 0.5, max: 1.5}, -0.75]
+  behavior:
+    type: sequence
+    params:
+      repeat: true
+      activities:
+        - {walk: [{min: 0.7, max: 0.9}, {min: 0.2, max: 0.4}]}  # to the table
+        - {wait: {min: 1, max: 3}}
+        - {walk: [1.5, {min: -1.5, max: -1}], speed: 0.6}
+        - {wait: {min: 0.5, max: 1}}
+zones:
+  items:
+    - name: person
+      attach_to: human
+      margin: 0.05

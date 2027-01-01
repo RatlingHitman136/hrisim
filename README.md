@@ -15,6 +15,7 @@ uv run hrisim run examples/reach_zones.yaml          # the same with zones, some
 uv run hrisim run examples/reach_human.yaml          # a person reaches into the workspace
 uv run hrisim run examples/reach_human_filter.yaml   # the same with the safety filter
 uv run hrisim run examples/reach_human_speed.yaml    # the robot keeps more distance the faster it moves, and stops
+uv run hrisim run examples/walking_person.yaml      # a person walks between places near the robot, and waits there
 uv run hrisim run examples/pick_and_place.yaml       # move a cube; pick_and_place_osc.yaml uses torque control
 uv run hrisim run examples/cart_filter.yaml          # a cart drives past a shelf and a walking person; cart.yaml is without the filter
 uv run hrisim run examples/drone_filter.yaml         # the same with a drone; drone.yaml is without the filter

@@ -109,6 +109,7 @@ Next to the [results](metrics.md):
 | `log.txt` | What the program printed, for runs started by the server |
 | `changes.jsonl` | One line per zone change: `time_s` and the `change` |
 | `checkpoint.npz` | What a run needs to go on. A finished run has none |
+| `human.npz` | What the person did, if they have a behavior. See [metrics.md](metrics.md#humannpz) |
 | `replay.npz` | The recorded environment, 20 frames per simulated second. `hrisim replay <folder>` shows it |
 
 ## MLflow

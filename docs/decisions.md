@@ -82,3 +82,7 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2027-01-01 | Values for body parts come from the config, each with its source, and none are built in | The table of the standard is not free, and a wrong number would look official |
 | 2027-01-01 | A contact that cannot be judged is never counted as below the limit | Otherwise a missing value would look like a good result |
 | 2027-01-01 | Every pair of robot link and body part that meets is a contact, also while others touch | A soft touch of the hand must not hide a hard hit to the head. Some of these would not happen in reality, because the robot passes through the person |
+| 2027-01-01 | One kind of object for everything that moves by itself: a group of parts, a behavior, a shared player and a movement | A person and a conveyor differ only in the movement. Otherwise each new thing would need its own code for timing, random values and logs |
+| 2027-01-01 | The person's next activity is handed over ahead of time, and lasts at least 0.1 s | The person must be the same for a controller at 50 Hz and one at 500 Hz |
+| 2027-01-01 | `reach`, `walk_in` and `walk_across` keep their own formulas, without the new clock | Their results stay identical, and no config could use the clock with them |
+| 2027-01-01 | Users can write behaviors, but not yet movements | The interface of movements may still change with hands and recordings |
