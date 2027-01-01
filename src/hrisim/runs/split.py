@@ -7,6 +7,7 @@ import traceback
 from multiprocessing.connection import wait
 from types import SimpleNamespace
 
+import numpy as np
 import torch
 import warp as wp
 
@@ -41,7 +42,7 @@ class Split:
 
     def __init__(self, config, processes, device="cpu"):
         wp.init()  # no simulation does it here
-        self.config, n = config, config.run.num_envs
+        self.config, n, self.transitions = config, config.run.num_envs, []
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
         processes = min(processes, n)
         self.firsts, self.parts, self.waiting = [i * n // processes for i in range(processes + 1)], [], {}
@@ -79,6 +80,18 @@ class Split:
     def check_starts(self):
         self._ask("check_starts")
 
+    def new_transitions(self):
+        """As in a `Simulation`. What is finished must be saved even if a process is gone, so that only leaves a gap, which the results report."""
+        gap = (np.empty((0, 6), dtype=np.int32), np.empty((0, 4), dtype=np.float32), 1)
+        if not self.config.person_behavior:
+            return []
+        try:
+            answers = self._ask("transitions", strict=False)
+        except KeyboardInterrupt:  # the answers are lost
+            self.transitions.append(gap)
+            raise
+        return [part for answer in answers for part in ([gap] if isinstance(answer, Exception) else answer)]
+
     def _edit(self, change):
         envs = change.get("envs")
         check_envs(envs, self.config.run.num_envs)
@@ -86,7 +99,7 @@ class Split:
         changes = [change if envs is None else change | {"envs": [env - first for env in envs if first <= env < end]} for first, end in parts]
         self.zones.names, self.zones.attached = self._ask("edit", *changes)[0]
 
-    def _ask(self, what, *values):
+    def _ask(self, what, *values, strict=True):
         """Have every process do something, with a value of its own or the same for all. Returns their answers."""
         for i, (pipe, _) in enumerate(self.parts):
             self.waiting[pipe] = i
@@ -94,9 +107,10 @@ class Split:
                 pipe.send((what, values[i] if len(values) > 1 else values[0] if values else None))
             except BrokenPipeError:
                 pass  # it is gone, which `_answers` notices
-        return self._answers()
+        return self._answers(strict)
 
-    def _answers(self):
+    def _answers(self, strict=True):
+        """One per process. strict: raise the first error, instead of returning it in its place."""
         answers = [None] * len(self.parts)
 
         def collect():
@@ -114,7 +128,7 @@ class Split:
             collect()  # what is saved next must not be from the middle of a step
             raise
         for answer in answers:
-            if isinstance(answer, Exception):
+            if strict and isinstance(answer, Exception):
                 raise answer
         return answers
 
@@ -172,6 +186,8 @@ def _part(pipe, raw, first, device, allowed):
                     publish()
                 elif what == "check_starts":
                     sim.check_starts()
+                elif what == "transitions":
+                    answer = [(whole.numpy(), real.numpy(), lost) for whole, real, lost in sim.new_transitions()]
                 elif what == "edit":
                     take()  # `publish` would undo what the run wrote since the last step
                     sim.zones.edit(value)

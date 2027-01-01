@@ -7,7 +7,7 @@ import warp as wp
 from newton.geometry import sdf_box, sdf_capsule
 
 from hrisim.config import HUMAN_LINKS, Range
-from hrisim.simulator.human import Body, new_body
+from hrisim.simulator.objects import Body, new_body
 
 FREE, SPHERE, CAPSULE, BOX, HALF_SPACE = -1, 0, 1, 2, 3
 KINDS = {"sphere": SPHERE, "capsule": CAPSULE, "box": BOX, "half_space": HALF_SPACE}

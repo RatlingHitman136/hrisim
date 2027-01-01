@@ -9,7 +9,7 @@ import warp as wp
 
 from hrisim.interface import Motors
 from hrisim.robot.model import add_robot, joint_columns, places
-from hrisim.simulator.human import Body
+from hrisim.simulator.objects import Body
 from hrisim.simulator.rotors import Rotors
 
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster

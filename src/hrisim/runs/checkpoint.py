@@ -10,6 +10,7 @@ import numpy as np
 import torch
 
 from hrisim.runs.folders import replacing
+from hrisim.runs.results import read_transitions
 
 FILE = "checkpoint.npz"
 
@@ -48,6 +49,7 @@ def restore(folder, simulation, saved):
     for kept, name in zip(metrics.kept, ("values", "result", "zone")):
         kept[:] = torch.from_numpy(saved[name])
     simulation.episode[:] = (metrics.kept[1] >= 0).sum(1)
+    simulation.transitions = read_transitions(folder, simulation.episode.cpu().numpy())
     # shortcut: episodes that start again draw their starts again, so rejected_starts can come out slightly high; count per episode if it matters
     simulation.rejected[:] = torch.from_numpy(saved["rejected"])
     log = folder / "changes.jsonl"

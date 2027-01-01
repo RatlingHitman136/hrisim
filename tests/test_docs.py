@@ -24,7 +24,7 @@ def blocks(page, language):
     [
         ("controller.md", "Brake", "controller"), ("controller.md", "SlowNearZones", "filter"), ("controller.md", "ManyHoming", "controller"),
         ("controller.md", "Follow", "controller"),
-        ("zones.md", "Grows", "behavior"), ("task.md", "Touch", "task"),
+        ("zones.md", "Grows", "behavior"), ("task.md", "Touch", "task"), ("behavior.md", "Hesitant", "person"),
     ],  # fmt: skip
 )
 def test_code_examples_run(page, name, where, tmp_path, monkeypatch, device):
@@ -32,7 +32,8 @@ def test_code_examples_run(page, name, where, tmp_path, monkeypatch, device):
     (tmp_path / f"{module}.py").write_text(next(b for b in blocks(page, "python") if f"class {name}(" in b))
     monkeypatch.syspath_prepend(tmp_path)
     part = {"type": f"{module}:{name}"}
-    sections = {"task": {"task": part}, "controller": {"controller": part}, "filter": {"filters": [part], "zones": {"items": [WALL]}}, "behavior": {"zones": {"items": [{**WALL, "behavior": part}]}}}
+    sections = {"task": {"task": part}, "controller": {"controller": part}, "filter": {"filters": [part], "zones": {"items": [WALL]}}, "behavior": {"zones": {"items": [{**WALL, "behavior": part}]}},
+                "person": {"human": {"type": "scripted", "speed": 1, "behavior": part}}}  # fmt: skip
     sim = Simulation(make_config(**sections[where]), device)
     for _ in range(5):
         sim.step()
@@ -70,6 +71,8 @@ def test_config_examples_are_valid():
     assert check(whole)[1] == [] and check({**whole, **filters})[1] == [] and check({**whole, "run": {**whole["run"], **precise["run"]}})[1] == []
     solid = yaml.safe_load(next(b for b in blocks("run-config.md", "yaml") if b.startswith("obstacles")))
     assert check({**whole, **solid})[1] == [] and solid["obstacles"]
+    person = yaml.safe_load(next(b for b in blocks("run-config.md", "yaml") if "type: sequence" in b))
+    assert check({**whole, **person})[1] == []
     for block in blocks("zones.md", "yaml"):
         if block.startswith("- name"):
             assert check({**whole, "human": human, "zones": {"items": yaml.safe_load(block)}})[1] == [], block

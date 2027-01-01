@@ -1,13 +1,50 @@
-"""Writes episodes.csv and summary.json. The format is described in docs/interfaces/metrics.md."""
+"""Writes episodes.csv, summary.json and human.npz. The format is described in docs/interfaces/metrics.md."""
 
 import csv
 import json
 import math
 
+import numpy as np
+
 from hrisim.config import HUMAN_LINKS
 from hrisim.runs.folders import replacing
+from hrisim.simulator.human import Walk
 from hrisim.simulator.metrics import RESULTS
 from hrisim.simulator.statistics import INVALID, half_width, measure, rate
+
+HUMAN = "human.npz"
+ACTIVITIES = np.array([Walk.name, "pace", "wait"])  # by their number in simulator/objects.py, where the last two are -2 and -1
+
+
+def write_transitions(folder, simulation):
+    """What the person did in every finished episode. Returns warnings about it."""
+    simulation.transitions += simulation.new_transitions()
+    if not simulation.transitions:
+        return []
+    whole, real = (np.concatenate([np.asarray(part[i]) for part in simulation.transitions]) for i in (0, 1))
+    lost = sum(part[2] for part in simulation.transitions)
+    simulation.transitions = [(whole, real, lost)]
+    result = simulation.metrics.kept[1].cpu().numpy()
+    env, episode, step, track, number, kind = whole.T
+    done = (episode < result.shape[1]) & (result[env, np.minimum(episode, result.shape[1] - 1)] >= 0)
+    order = np.lexsort((kind != -2, number, step, episode, env))  # the GPU writes them down in any order
+    order = order[done[order]]
+    columns = dict(environment=env, episode=episode, step=step, number=number, activity=ACTIVITIES[kind], target=real[:, :3], amount=real[:, 3], whole=whole, real=real)
+    with replacing(folder / HUMAN, "wb") as file:
+        np.savez_compressed(file, **{name: values[order] for name, values in columns.items()}, lost=lost)
+    warnings = [f"at least {lost} entries are missing in {HUMAN}, because the person's behavior gave too many orders at once, or the run was interrupted while they were collected. Everything else is complete"] if lost else []
+    if broken := int((~np.isfinite(real[order]).all(1)).sum()):
+        warnings.append(f"the person's behavior gave {broken} activities with a target, speed or time that is not a number. The person did not do them")
+    return warnings
+
+
+def read_transitions(folder, episodes):
+    """What was written before a run was interrupted, for the episodes that don't start again. episodes: how many of them each environment has."""
+    if not (folder / HUMAN).exists():
+        return []
+    with np.load(folder / HUMAN) as data:
+        keep = data["episode"] < episodes[data["environment"]]
+        return [(data["whole"][keep], data["real"][keep], int(data["lost"]))]
 
 
 def write(folder, simulation, speed, changes=0):
@@ -55,6 +92,7 @@ def write(folder, simulation, speed, changes=0):
     unjudged = int((~column("contact_speed_mps").isnan() & column("contact_over_limit").isnan()).sum())
     if metrics.judges_contact and unjudged:
         summary["warnings"].append(f"in {unjudged} episodes the robot touched a body part without a limit. They are left out of over_limit_rate, which may therefore be too low")
+    summary["warnings"] += write_transitions(folder, simulation)
     with replacing(folder / "summary.json") as file:
         file.write(json.dumps(summary, indent=2) + "\n")
     return summary
