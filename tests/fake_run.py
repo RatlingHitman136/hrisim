@@ -1,11 +1,12 @@
 """Stands in for `hrisim run` and `hrisim replay` in tests of the website server, without a simulation.
 
-Its live connection and its 3D view share one port: pages say what was asked for, and bytes come back as they were.
+Its live connection and its 3D view share one port, except in a replay: pages say what was asked for, and bytes come back as they were.
 """
 
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -51,6 +52,9 @@ def first(connection, offered):
     return offered[0] if offered else None
 
 
+if command == "replay":
+    controls = serve(talk, "127.0.0.1", int(sys.argv[sys.argv.index("--live-port") + 1]))
+    threading.Thread(target=controls.serve_forever, daemon=True).start()
 with serve(talk, "127.0.0.1", port, process_request=page, select_subprotocol=first) as server:
     if command != "replay":
         own = server.socket.getsockname()[1]
