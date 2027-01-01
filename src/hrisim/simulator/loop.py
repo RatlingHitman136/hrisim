@@ -40,7 +40,10 @@ class Simulation:
         self.config, self.device, self.first, n = config, torch.device(device), first, config.run.num_envs
         self.robot = config.robot_description
         self.dt, self.period = 1 / config.physics.rate_hz, 1 / config.controller.rate_hz
-        self.human = Human(config.human, n, self.dt, device) if config.human else None
+        self.episode, self.draw = (torch.zeros(n, device=self.device, dtype=torch.int32) for _ in range(2))
+        self.draws = randomness.Draws(config.run.seed, self.episode, self.draw, self.first)
+        self.human = Human(config.human, n, self.dt, device, config.person_behavior, self.draws) if config.human else None
+        self.transitions = []  # what `new_transitions` returned so far
         objects, torque = config.task_class.objects(config.task_params), config.command == "joint_torque"
         self.physics = Physics(self.robot, n, self.dt, config.physics.solver, device, self.human, objects, torque, config.obstacles)
         self.collisions = Collisions(self.physics) if config.obstacles else None
@@ -82,10 +85,8 @@ class Simulation:
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
 
         zeros = lambda dtype: torch.zeros(n, device=self.device, dtype=dtype)
-        self.episode, self.draw = zeros(torch.int32), zeros(torch.int32)
         self.ended = torch.ones(n, device=self.device, dtype=torch.bool)  # the first step starts everyone
         self.rejected = zeros(torch.long)
-        self.draws = randomness.Draws(config.run.seed, self.episode, self.draw, self.first)
         self.start_joints = torch.tensor(config.robot.start_joints or self.robot.home, device=self.device)
         self.lower, self.upper = (torch.tensor(v, device=self.device) for v in (self.robot.lower, self.robot.upper))
         if not self.robot.fixed_base:
@@ -117,7 +118,7 @@ class Simulation:
             self.physics.weigh()
             self.drive.tick(self.monitor.stopping)
             if self.human:
-                self.human.move(self.metrics.wp.tick, 1)
+                self.human.move(self.metrics.wp.tick, 1, self.metrics.held_wp)
             self.physics.tick()
             if self.collisions:
                 self.collisions.look()
@@ -178,6 +179,8 @@ class Simulation:
             self.contact.start(starting)
         self.drive.start(starting)
         self.zones.reset(starting, self.draws.stream(randomness.ZONES), self.metrics.totals["tick"] * self.dt)
+        if self.human:
+            self.human.decide(starting, self.metrics.totals["tick"] * self.dt)
         for part in (self.controller, *self.filters):
             part.reset(starting)
         self.measure_now()
@@ -289,12 +292,17 @@ class Simulation:
         This waits for the GPU, so call it only now and then.
         """
         self.check_starts()
+        self.transitions += self.new_transitions()
         target, metrics = self.config.run.target_precision, self.metrics
         while (self.episode >= metrics.rounds).all():
             if target is None or metrics.rounds >= target.max_rounds or statistics.precise(metrics, target):
                 return True
             metrics.count_rounds(metrics.rounds + 1)  # only now, when the last round is complete: quick episodes must not count more
         return False
+
+    def new_transitions(self):
+        """What the person did since the last call, if they have a behavior. This waits for the GPU."""
+        return [self.human.object.transitions()] if self.human and self.human.object else []
 
     def check_starts(self):
         if (self.draw >= MOST_DRAWS).any():

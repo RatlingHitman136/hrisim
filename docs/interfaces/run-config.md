@@ -131,7 +131,8 @@ filters:
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `type` | `scripted`; motion capture is planned | Required if the section is present |
-| `motion` | `reach` (reach toward a point), `walk_in` (walk into the cell) or `walk_across` (walk back and forth) | Required |
+| `motion` | `reach` (reach toward a point), `walk_in` (walk into the cell) or `walk_across` (walk back and forth) | One of `motion` and `behavior` is required |
+| `behavior` | What the person does one after the other, see [below](#what-the-person-does): `type` and `params` | One of both is required |
 | `height` | Body height, which scales all links | 1.75 |
 | `speed` | Hand speed for `reach`, otherwise walking speed | Required |
 | `start_delay_s` | Wait before the motion begins | 0 |
@@ -149,6 +150,39 @@ The height of the floor comes from the [robot description](robot.md#what-it-cont
 People look at their target, and on the way back to where they came from.
 
 The legs swing while walking, but have no feet. Real shoes reach about 15 cm further forward, so give the person's zone at least that much `margin` when a robot shares the floor with them.
+
+#### What the person does
+
+A `motion` is one fixed movement. With a `behavior` the person goes through activities, and can wait or walk somewhere else:
+
+```yaml
+human:
+  type: scripted
+  speed: {min: 0.8, max: 1.4}
+  position: [2.0, 1.0, -0.75]
+  behavior:
+    type: sequence
+    params:
+      repeat: true
+      activities:
+        - {walk: [0.8, 0.3]}
+        - {wait: {min: 1, max: 3}}
+        - {walk: [1.5, {min: -1.5, max: -1}], speed: 0.6}
+```
+
+| Part of `sequence` | Meaning | Default |
+| --- | --- | --- |
+| `activities` | The list. Each entry is either `walk`, to a point `[x, y]`, or `wait`, in seconds and at least 0.1 | Required |
+| `speed` of an entry | Walking speed there | `human.speed` |
+| `repeat` | Start again from the first entry after the last one. Otherwise the person then stays where they are | `false` |
+
+- **Ranges** are drawn again each time an activity comes up, also when the list repeats.
+- **Walking:** the person turns toward the point, speeds up within half a second, walks, and slows down to stop exactly there. They walk in a straight line, through obstacles too, so choose points with a free way between them.
+- **Every controller meets exactly the same person,** whatever it does and however often it decides, as long as the seed and the rest of the scene are the same.
+- **`target` and `start_delay_s`** belong to `motion` and are refused here.
+- **What they did** is written to [`human.npz`](metrics.md#humannpz).
+
+To let the person do something else, [write your own behavior](behavior.md).
 
 The body touches nothing, so it can pass through the table, obstacles and the robot. Contact with the robot is measured instead: `min_separation_m` is then zero or less, and the results say how fast and where the robot touched them.
 

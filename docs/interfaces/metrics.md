@@ -70,6 +70,21 @@ The estimate follows power and force limiting, as in ISO/TS 15066:
 - **Who caused it.** Only the speed between both counts. A person who walks into a standing robot gets a force as well.
 - **What happens after the first touch.** A real arm would be slowed down, stop or push the person away. Here it goes on at full speed, so it may reach the chest after the hand. That counts too, because a missed hit would be worse. So `contact_force_n` and `over_limit_rate` may include contacts that would not happen in reality.
 
+## `human.npz`
+
+Only for a person with a [behavior](run-config.md#what-the-person-does): everything they began to do, in the finished episodes. Read it with `numpy.load`. All arrays have one row per entry, sorted by environment, episode and time.
+
+| Array | Content |
+| --- | --- |
+| `environment`, `episode` | As in `episodes.csv` |
+| `step` | Physics step of the episode in which it began, starting at 0. Divide by `physics.rate_hz` for seconds |
+| `number` | Number of the activity in this episode, starting at 0 |
+| `activity` | `walk`, `wait`, or `pace` if the behavior changed how fast the person's own clock runs |
+| `target` | For `walk`, the point. Otherwise zeros |
+| `amount` | For `walk` the speed in m/s, for `wait` the seconds, for `pace` the new speed of the clock |
+
+`lost` is a single number: how many entries are missing. It is 0, unless `summary.json` has a warning about it. `whole` and `real` hold the rows once more, for runs that go on after a break. A run with a [target precision](run-config.md#run) may include episodes that did not count.
+
 ## `summary.json`
 
 | Key | Meaning |

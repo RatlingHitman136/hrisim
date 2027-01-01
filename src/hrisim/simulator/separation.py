@@ -2,7 +2,7 @@
 
 import warp as wp
 
-from hrisim.simulator.human import Body
+from hrisim.simulator.objects import Body
 from hrisim.simulator.zones import KEEP_OUT, NOT_VALID, LinkShapes, ZoneSet, critical_share, zone_distance, zone_outward, zone_pose, zone_velocity
 
 wp.set_module_options({"enable_backward": False})  # no gradients needed, so it compiles faster

@@ -21,6 +21,7 @@ BODY_PARTS = tuple(dict.fromkeys(name.removeprefix("left_").removeprefix("right_
 CLASSES = {
     "task": ("hrisim.scenario.tasks", "Task"), "controller": ("hrisim.robot.controllers", "Controller"),
     "filter": ("hrisim.robot.filters", "Filter"), "behavior": ("hrisim.scenario.zone_behaviors", "ZoneBehavior"), "robot": ("hrisim.robot.models", "Robot"),
+    "person behavior": ("hrisim.scenario.behaviors", "Behavior"),
 }  # fmt: skip
 
 
@@ -58,7 +59,7 @@ Setting = Annotated[
 ]
 
 
-def _at_least(limit, strict=False):
+def at_least(limit, strict=False):
     def test(r):
         if r.min < limit or (strict and r.min == limit):
             raise ValueError(f"must be {'greater than' if strict else 'at least'} {limit}")
@@ -67,7 +68,7 @@ def _at_least(limit, strict=False):
     return AfterValidator(test)
 
 
-Length = Annotated[Setting, _at_least(0, strict=True)]
+Length = Annotated[Setting, at_least(0, strict=True)]
 Vector = Annotated[list[Setting], Field(min_length=3, max_length=3)]
 
 
@@ -112,7 +113,7 @@ class Zone(Params):
     attach_to: Literal["environment", "human", *HUMAN_LINKS] = "environment"
     position: Vector = [0, 0, 0]
     orientation: Annotated[list[float], Field(min_length=4, max_length=4)] = [0, 0, 0, 1]
-    margin: Annotated[Setting, _at_least(0)] = 0
+    margin: Annotated[Setting, at_least(0)] = 0
     separation: Separation | None = None
     active: list[tuple[Annotated[float, Field(ge=0)], Annotated[float, Field(gt=0)]]] | None = None
     links: Annotated[list[str], Field(min_length=1)] | None = None
@@ -202,10 +203,11 @@ class BodyPart(Params):
 
 class Human(Params):
     type: Literal["scripted"]
-    motion: Literal["reach", "walk_in", "walk_across"]
+    motion: Literal["reach", "walk_in", "walk_across"] | None = None
+    behavior: Part | None = None  # instead of a motion
     height: Length = 1.75
     speed: Length
-    start_delay_s: Annotated[Setting, _at_least(0)] = 0
+    start_delay_s: Annotated[Setting, at_least(0)] = 0
     position: Vector | None = None
     target: Vector | None = None
     sensing_rate_hz: int = Field(25, ge=1)
@@ -216,11 +218,16 @@ class Human(Params):
     @model_validator(mode="after")
     def fill_in(self, info: ValidationInfo):
         """What the motion chooses when the file does not say. The height of the floor depends on the robot."""
+        if (self.motion is None) == (self.behavior is None):
+            raise ValueError("needs either motion or behavior")
+        if self.behavior and (self.target or self.start_delay_s.max > 0):
+            raise ValueError("target and start_delay_s are only for motion. A behavior has activities for that")
         fixed, floor = lambda values: [Range(min=v, max=v) for v in values], (info.context or {}).get("floor", 0.0)
         position, target = {
             "reach": ((1.0, 0.0, floor), (0.45, 0.0, 0.4)), "walk_in": ((2.5, 0.0, floor), (0.8, 0.0, floor)), "walk_across": ((1.5, -2.5, floor), (1.5, 2.5, floor)),
+            None: ((2.5, 0.0, floor), None),
         }[self.motion]  # fmt: skip
-        self.position, self.target = self.position or fixed(position), self.target or fixed(target)
+        self.position, self.target = self.position or fixed(position), self.target or target and fixed(target)
         return self
 
 
@@ -277,6 +284,7 @@ class Config:
     command: str  # what reaches the robot after all filters
     filters: list  # of (class, its checked settings), in the order in which they run
     behaviors: list  # the same for each zone, or None
+    person_behavior: tuple | None  # the same for the person
 
     @property
     def ticks(self):
@@ -309,6 +317,8 @@ class Config:
             out["obstacles"] = [item.model_dump(mode="json") for item in self.obstacles]
         if self.human:
             out["human"] = self.human.model_dump(mode="json")
+            if self.person_behavior:
+                out["human"]["behavior"]["params"] = self.person_behavior[1].model_dump(mode="json")
         out["filters"] = [{"type": part.type, "params": params.model_dump(mode="json")} for part, _, params in self.filters]
         for zone, behavior in zip(out["zones"]["items"], self.behaviors):
             if behavior:
@@ -386,7 +396,7 @@ def allow(name):
             raise ValueError(f"there is already a {kind} named '{short}'")
         allowed.append(name)
         return
-    raise ValueError(problems[0] if problems[0].startswith("cannot load") else f"'{name}' is not a task, controller, filter, zone behavior or robot")
+    raise ValueError(problems[0] if problems[0].startswith("cannot load") else f"'{name}' is not a task, controller, filter, zone behavior, robot or person behavior")
 
 
 def _prepare(kind, part, imports, *where):
@@ -485,6 +495,12 @@ def check(raw, imports=True):
         problems.append(f"human.sensing_rate_hz: controller.rate_hz, {controller.rate_hz}, is not a whole multiple of {human.sensing_rate_hz}")
     if human and human.body_parts and robot and not robot.fixed_base:
         problems.append(f"human.body_parts: the force of a contact can only be estimated for arms with a fixed base, because it is not known how much of the mass of '{section.type}' counts. The speed of contacts is measured without it")
+    person_behavior = None
+    if human and human.behavior:
+        person_behavior, found = _prepare("person behavior", human.behavior, imports, "human.behavior")
+        problems += found
+        if controller and controller.rate_hz < 12:  # clearly less than the 0.1 s of the shortest activity between two decisions, see simulator/objects.py
+            problems.append("controller.rate_hz: must be at least 12 for a person with a behavior, which decides once per control step")
     behaviors = []
     if zones:
         names = [name for zone in zones.items for name in zone.names]
@@ -561,7 +577,7 @@ def check(raw, imports=True):
         return None, problems
     return Config(**parts, robot_description=robot, task_class=classes["task"], task_params=settings["task"],
                   controller_class=classes["controller"], controller_params=settings["controller"], human=human, filters=filters,
-                  behaviors=behaviors, obstacles=obstacles, command=mode), []  # fmt: skip
+                  behaviors=behaviors, person_behavior=person_behavior, obstacles=obstacles, command=mode), []  # fmt: skip
 
 
 def load(path):

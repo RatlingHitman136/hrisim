@@ -11,6 +11,7 @@
 | Controller and filter | People testing their own controller | [controller.md](controller.md) |
 | Zone | People describing a workspace or adding zone behavior | [zones.md](zones.md) |
 | Task | People adding a new task | [task.md](task.md) |
+| Behavior | People who decide what the person does | [behavior.md](behavior.md) |
 | Robot description | People adding a robot: fixed or free base, joints and their limits, link capsules, optional end effector and gripper | [robot.md](robot.md) |
 | Metrics format | People analyzing results | [metrics.md](metrics.md) |
 | HTTP API | The website and scripts that steer a run | [http-api.md](http-api.md) |

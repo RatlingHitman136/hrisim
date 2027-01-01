@@ -4,7 +4,7 @@ import torch
 import warp as wp
 
 from hrisim.config import HUMAN_LINKS
-from hrisim.simulator.human import Body
+from hrisim.simulator.objects import Body
 from hrisim.simulator.separation import velocity
 from hrisim.simulator.zones import LinkShapes, unheld
 

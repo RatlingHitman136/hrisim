@@ -107,6 +107,20 @@ A robot knows its own joints at once, but a camera sees a person only a few doze
 
 The human section calculates the motion and copies it into the Newton model as bodies that follow a given path, with collisions off. The viewer, and later the cameras, can then see them. Contact can be turned on later without moving the human elsewhere. When body height is random, the capsule sizes in the model have to be updated at each reset.
 
+A person with a `motion` is a function of time. A person with a `behavior` is the first **scene object**: a group of parts that moves by itself. The same base is meant for other things that move, such as a conveyor.
+
+| Piece | Job | Runs |
+| --- | --- | --- |
+| Behavior, `scenario/behaviors.py` | Decides what comes next | Once per control step, in PyTorch |
+| Player, `simulator/objects.py` | Starts and ends activities, moves the object's own clock, and logs it. It knows no movement | At every physics step, in Warp |
+| Movement, such as `Walk` in `simulator/human.py` | Says how long an activity takes, and where the parts are at a moment of it | At every physics step, in Warp |
+
+- **The next activity is handed over ahead of time.** The player starts it at the exact moment in which the last one is over, even between two physics steps. Otherwise the person would be later with a controller that decides less often, and controllers could not be compared. For the same reason every activity lasts at least 0.1 s.
+- **Each value has one writer.** Behavior and player share GPU memory and take turns. Only the waiting activity is written by one and taken by the other.
+- **Tracks** run side by side, each with its own activity and clock. The person has one so far. Hands would be two more, which override some of the parts.
+- **Random values** belong to the number of an activity, never to "the next one drawn". So they are the same in split and resumed runs.
+- **The log** collects on the GPU, and is read when the run looks at the GPU anyway.
+
 ## Live data
 
 | What you see | Updated | How it works |

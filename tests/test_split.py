@@ -131,7 +131,8 @@ def test_a_split_run_goes_on_until_it_is_precise_enough(tmp_path, device):
     assert watcher.messages["grid"]["now"] == [ALL_DONE] * 8
 
 
-def test_a_process_that_is_killed_ends_the_run_with_a_reason(tmp_path, monkeypatch, device):
+@pytest.mark.parametrize("person", [{}, {"human": {"type": "scripted", "speed": 1, "behavior": {"type": "sequence", "params": {"activities": [{"walk": [1, 1]}]}}}}], ids=["alone", "person"])
+def test_a_process_that_is_killed_ends_the_run_with_a_reason(person, tmp_path, monkeypatch, device):
     step = Split.step
 
     def losing(self):
@@ -140,12 +141,16 @@ def test_a_process_that_is_killed_ends_the_run_with_a_reason(tmp_path, monkeypat
             self.parts[1][1].kill()
 
     monkeypatch.setattr(Split, "step", losing)
-    config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path)})
+    config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path)}, **person)
     with pytest.raises(SimulationError, match="one of the processes ended early"):
         runner.run(config, device=device, processes=2)
     folder = next(tmp_path.glob("test-*"))
     assert len(rows(folder)) == 4 and (folder / FILE).exists(), "what was finished is kept"
     assert read_json(folder / "status.json")["state"] == "failed"
+    if person:  # what the other process knows is kept, and the gap is reported
+        with np.load(folder / "human.npz") as data:
+            assert set(data["environment"]) == {0, 1} and data["lost"] == 1
+        assert "entries are missing" in read_json(folder / "summary.json")["warnings"][-1]
 
 
 def test_an_error_in_your_own_code_is_reported(tmp_path, capfd, device):
