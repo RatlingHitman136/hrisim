@@ -188,7 +188,7 @@ class SlowNearZones(Filter):
         return Filtered(command * share[:, None], share < 1, torch.zeros_like(share, dtype=torch.bool))
 ```
 
-A filter that protects exactly, like the built-in one, needs [`zones.planes`](observation.md#zones-as-flat-limits).
+A filter that protects exactly, like the built-in one, needs [`zones.planes`](observation.md#zones-as-flat-limits). These have only fixed margins. Set `fixed_margins = True` in such a filter, and the config check refuses it together with zones that have a [`separation`](zones.md#margins-that-depend-on-speed).
 
 Torque controllers such as operational-space control cannot use this filter. Combining them is rejected when the config is checked. A torque-level filter is future work.
 

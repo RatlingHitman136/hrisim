@@ -10,7 +10,7 @@ wp.set_module_options({"enable_backward": False})  # no gradients needed, so it 
 RESULTS = ("success", "failure", "violation", "timeout", "invalid")
 VALUES = (
     "draws", "duration_s", "violated_share", "min_clearance_m", "speed_in_violation_mps", "min_separation_m", "speed_near_human_mps",
-    "collision_s", "path_length_m", "effort_n2m2s", "energy_j", "rms_jerk_mps3", "clamped_steps", "missed_pose_steps", "filtered_steps", "no_safe_command_steps", "protective_stops",
+    "collision_s", "path_length_m", "effort_n2m2s", "energy_j", "rms_jerk_mps3", "clamped_steps", "missed_pose_steps", "filtered_steps", "no_safe_command_steps", "protective_stops", "stopped_s",
 )  # fmt: skip
 
 
@@ -19,6 +19,7 @@ class Totals:
     tick: wp.array(dtype=int)
     violated: wp.array(dtype=int)
     now: wp.array(dtype=float)  # smallest clearance at the last physics step, the only one that does not add up
+    room: wp.array(dtype=float)  # the same, less what zones want before the robot goes on after a stop
     low: wp.array(dtype=float)
     speed: wp.array(dtype=float)
     near: wp.array(dtype=float)  # smallest separation from the human
@@ -37,18 +38,19 @@ class Totals:
 def _count(
     held: wp.array(dtype=bool), clearance: wp.array3d(dtype=float), body_q: wp.array2d(dtype=wp.transform),
     body_qd: wp.array2d(dtype=wp.spatial_vector), main: int, torque: wp.array2d(dtype=float),
-    before: wp.array2d(dtype=float), after: wp.array2d(dtype=float), touching: wp.array(dtype=int), first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, totals: Totals,
+    before: wp.array2d(dtype=float), after: wp.array2d(dtype=float), touching: wp.array(dtype=int), first: int, joints: int, dt: float, separation: wp.array(dtype=float), near_distance: float, resume: wp.array(dtype=float), totals: Totals,
 ):  # fmt: skip
     env = wp.tid()
     if held[env]:
         return
-    low = float(NOT_VALID)
+    low, room = float(NOT_VALID), float(NOT_VALID)
     for slot in range(clearance.shape[2]):
         for link in range(clearance.shape[1]):
-            low = wp.min(low, clearance[env, link, slot])
+            low, room = wp.min(low, clearance[env, link, slot]), wp.min(room, clearance[env, link, slot] - resume[slot])
             if clearance[env, link, slot] < 0.0:
                 totals.zone[env, slot] = 1
     totals.now[env] = low
+    totals.room[env] = room
     totals.low[env] = wp.min(totals.low[env], low)
     speed = wp.length(wp.spatial_top(body_qd[env, main]))
     if low < 0.0:
@@ -78,7 +80,7 @@ class Metrics:
         self.main = physics.body_names.index(robot.end_effector) if robot.end_effector else 0
         self.separation = human.separation_wp if human else wp.full(num_envs, NOT_VALID, dtype=float, device=device)
         self.obstacles, self.touching = collisions is not None, collisions.touching if collisions else wp.zeros(num_envs, dtype=int, device=device)
-        self.wp, kinds = Totals(), {name: float for name in ("now", "low", "speed", "near", "near_speed", "path", "effort", "energy", "window", "window_near")}
+        self.wp, kinds = Totals(), {name: float for name in ("now", "room", "low", "speed", "near", "near_speed", "path", "effort", "energy", "window", "window_near")}
         kinds |= {"tick": int, "violated": int, "touched": int, "last": wp.vec3}
         for name, kind in kinds.items():
             setattr(self.wp, name, wp.zeros(num_envs, dtype=kind, device=device))
@@ -101,16 +103,16 @@ class Metrics:
     def start(self, starting):
         for name, total in self.totals.items():
             mask = starting if total.dim() == 1 else starting[:, None]
-            total.masked_fill_(mask, NOT_VALID if name in ("now", "low", "near", "window", "window_near") else 0)
+            total.masked_fill_(mask, NOT_VALID if name in ("now", "room", "low", "near", "window", "window_near") else 0)
         self.totals["last"][:] = torch.where(starting[:, None], self.physics.body_q[:, self.main, :3], self.totals["last"])
         for value in (self.steps, self.clamped, self.missed, self.filtered, self.no_safe, self.velocity, self.acceleration, self.jerk):
             value.masked_fill_(starting if value.dim() == 1 else starting[:, None], 0)
 
-    def count(self, clearance):
-        """After every physics step, inside the recorded loop."""
+    def count(self, clearance, resume):
+        """After every physics step, inside the recorded loop. resume: for each zone, the clearance before the robot goes on after a stop."""
         p = self.physics
         wp.launch(_count, self.n, inputs=[self.held_wp, clearance, p.next_body_q_wp, p.next_body_qd_wp, self.main, p.torque_wp,
-                  p.qd_all_wp, p.next_qd_wp, self.touching, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance], outputs=[self.wp], device=self.device)  # fmt: skip
+                  p.qd_all_wp, p.next_qd_wp, self.touching, p.speeds.start, p.joints, self.dt, self.separation, self.near_distance, resume], outputs=[self.wp], device=self.device)  # fmt: skip
 
     def count_step(self, clamped, missed, filtered, no_safe):
         """After every control step."""
@@ -124,8 +126,8 @@ class Metrics:
         for total, happened in ((self.clamped, clamped), (self.missed, missed), (self.filtered, filtered), (self.no_safe, no_safe)):
             total += happened & going
 
-    def finish(self, finished, result, episode, draws, stops, extra=None):
-        """Write down the episodes that just ended, unless they are extra ones. extra: the task's own metrics, one column each."""
+    def finish(self, finished, result, episode, draws, stops, stopped, extra=None):
+        """Write down the episodes that just ended, unless they are extra ones. stops, stopped: how often the robot had to stop, and for how many physics steps. extra: the task's own metrics, one column each."""
         t, steps = self.totals, (self.steps - 1).clamp(min=1)
         nothing = torch.full_like(t["low"], float("nan"))
         row = torch.stack([
@@ -146,6 +148,7 @@ class Metrics:
             self.filtered.float(),
             self.no_safe.float(),
             stops.float(),
+            stopped * self.dt,
             *([] if extra is None else extra.float().unbind(1)),
         ], dim=1)  # fmt: skip
         values, results, zone = self.kept

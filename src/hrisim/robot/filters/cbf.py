@@ -64,6 +64,7 @@ class CBF(Filter):
     accepts = ("joint_velocity", "body_velocity")
     returns = None  # the kind that it got
     groups = ("zones", "model")
+    fixed_margins = True
 
     class Params(Params):
         approach_rate: float = Field(5.0, gt=0)  # 1/s. Low is cautious, high allows closer and faster motion

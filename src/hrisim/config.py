@@ -97,6 +97,13 @@ class Part(Params):
     params: dict[str, Any] = {}
 
 
+class Separation(Params):
+    """The margin also covers what the robot needs to stop before it reaches the person, at the present speed of both."""
+
+    person_speed: float | None = Field(None, ge=0)  # m/s toward the robot. None: their real one
+    resume_distance: float = Field(0.1, ge=0)  # clearance before the robot goes on after a protective stop
+
+
 class Zone(Params):
     name: str = Field(pattern=r"^[\w-]+$")
     shape: Annotated[Sphere | Capsule | Box | HalfSpace, Field(discriminator="type")] | None = None
@@ -105,6 +112,7 @@ class Zone(Params):
     position: Vector = [0, 0, 0]
     orientation: Annotated[list[float], Field(min_length=4, max_length=4)] = [0, 0, 0, 1]
     margin: Annotated[Setting, _at_least(0)] = 0
+    separation: Separation | None = None
     active: list[tuple[Annotated[float, Field(ge=0)], Annotated[float, Field(gt=0)]]] | None = None
     links: Annotated[list[str], Field(min_length=1)] | None = None
     behavior: Part | None = None
@@ -124,6 +132,8 @@ class Zone(Params):
             raise ValueError("shape is required")
         if self.behavior and self.attach_to != "environment":
             raise ValueError("a zone can follow the human or have a behavior, not both")
+        if self.separation and (self.attach_to == "environment" or self.rule == "keep_in"):
+            raise ValueError("separation is only for keep-out zones that follow the human")
         return self
 
     @property
@@ -500,6 +510,13 @@ def check(raw, imports=True):
             if mode not in found.accepts:
                 problems.append(f"{where}.type: accepts {' or '.join(found.accepts)}, but gets {mode}")
             mode = found.returns or mode
+    if zones and any(zone.separation for zone in zones.items):
+        if robot and (robot.walking or not (robot.fixed_base or robot.driving)):
+            # Measured with the Go2: while it stops, its body sways by 3 cm and its legs step up to 9 cm further than calculated.
+            problems.append(f"zones.items: separation needs to know how far the robot moves while it stops, and that is not known for '{section.type}', which {'walks' if robot.walking else 'has a free base that nothing drives'}. Use a fixed margin")
+        for i, (_, found, _) in enumerate(filters):
+            if found.fixed_margins:
+                problems.append(f"filters[{i}].type: knows only fixed margins, so it cannot keep the distance of a zone with separation. Leave out the filter or the separation")
     missing = {"zones": zones and not zones.items, "human": raw.get("human") is None}
     for where, found in readers:
         for group in found.groups:
