@@ -20,7 +20,7 @@ uv run hrisim run examples/pick_and_place.yaml       # move a cube; pick_and_pla
 uv run hrisim run examples/cart_filter.yaml          # a cart drives past a shelf and a walking person; cart.yaml is without the filter
 uv run hrisim run examples/drone_filter.yaml         # the same with a drone; drone.yaml is without the filter
 uv run hrisim run examples/walker_filter.yaml        # the same with a robot dog; walker.yaml is without the filter
-uv run hrisim replay runs/<folder>                   # watch the recorded environment of a run. The website can also pause and rewind it
+uv run hrisim replay runs/<folder>                   # watch a recorded environment of a run. The website can also choose another, pause and rewind
 uv run hrisim resume runs/<folder>                   # go on with a run that was stopped or crashed
 uv run pytest                                        # all tests, also without a GPU
 uv run pytest -n 4                                   # the same with four processes, which takes about 11 GB of memory

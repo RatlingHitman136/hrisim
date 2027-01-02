@@ -51,7 +51,11 @@
             <select id="shown"><option value="now">what happens now</option><option value="last">last episode</option></select>
           </label>
         </div>
-        <div class="canvas"><canvas id="grid" role="img"></canvas><div id="tip" hidden></div></div>
+        <div class="canvas"><canvas id="grid" role="img"></canvas><div class="tip" hidden></div></div>
+        <div id="others" hidden>
+          <h2>Not recorded, results only</h2>
+          <div class="canvas"><canvas id="rest" role="img"></canvas><div class="tip" hidden></div></div>
+        </div>
         <ul id="legend" class="legend"></ul>
       </section>
 

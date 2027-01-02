@@ -2,6 +2,7 @@
 
 import contextlib
 import importlib.metadata
+import json
 import os
 import shutil
 import time
@@ -63,9 +64,9 @@ def run(config, source=None, device="cuda:0", report=lambda text: None, folder=N
         live = Live(simulation, Channel(), viewer, folder / "changes.jsonl")
         live.changes = changes
         opened += [viewer, live.channel]
-        recorder = Recorder(simulation, config.output.record_env) if config.output.record_env is not None else None
-        if recorder and resume:
-            recorder.load(folder / "replay.npz")
+        recorder = Recorder(simulation, config.output.record_envs) if config.output.record_envs else None
+        if recorder and resume and (folder / "replay.npz").exists():
+            recorder.load(folder / "replay.npz", json.loads(str(saved["settings"]))["output"].get("record_env", 0))
         status |= {"state": "running", "live_port": live.channel.port, "viewer_port": viewer.port}
         write_status(folder, status)
         report(f"Watch one environment at http://localhost:{viewer.port}")

@@ -250,7 +250,7 @@ class PhysicsSection(Params):
 
 class Output(Params):
     folder: str = "runs"
-    record_env: int | None = Field(0, ge=0)  # the environment kept for replay, or None
+    record_envs: int = Field(32, ge=0)  # how many environments are kept for replay, the first ones
     checkpoint_minutes: float = Field(10, gt=0)
 
 
@@ -478,8 +478,6 @@ def check(raw, imports=True):
         problems += wrong
         robot = robot if wrong else replace(robot, **gains)
     physics, controller, run, zones, output = (parts[n] for n in ("physics", "controller", "run", "zones", "output"))
-    if run and output and output.record_env is not None and output.record_env >= run.num_envs:
-        problems.append(f"output.record_env: there are only {run.num_envs} environments, numbered from 0")
     if run and (target := run.target_precision):
         from hrisim.simulator.statistics import METRICS
 

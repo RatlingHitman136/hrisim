@@ -18,11 +18,10 @@ import numpy as np
 import torch
 import trimesh
 import warp as wp
-import yaml
 
 from hrisim.config import HUMAN_LINKS
-from hrisim.runs.folders import free_port, replacing
-from hrisim.simulator.contact import NOTED, RECORDED, read
+from hrisim.runs.folders import free_port, recorded, replacing
+from hrisim.simulator.contact import NOTED
 from hrisim.simulator.physics import build_scene
 from hrisim.simulator.zones import BOX, CAPSULE, FREE, HALF_SPACE, KEEP_IN, SPHERE
 
@@ -48,16 +47,20 @@ class Frames:
         self.size = 2 + 7 * self.bodies + 2 * self.people + self.slots * COLUMNS
 
     def pack(self, env):
-        """A GPU tensor. Zone columns: kind, rule, follows, on, clearance, size (3), position (3), margin, orientation (4)."""
-        sim, zones, env = self.sim, self.sim.zones, int(env)
-        time = torch.cat([sim.metrics.totals["tick"][env : env + 1] * sim.dt, sim.episode[env : env + 1]]).float()
-        people = [sim.human.radius[env], sim.human.length[env]] if sim.human else []
-        rules = [wp.to_torch(a).float() for a in (zones.set.kind, zones.set.rule, zones.set.follows)]
+        """A GPU tensor for one environment."""
+        return self.pack_all(slice(int(env), int(env) + 1))[0]
+
+    def pack_all(self, envs):
+        """One row for each. Zone columns: kind, rule, follows, on, clearance, size (3), position (3), margin, orientation (4)."""
+        sim, zones = self.sim, self.sim.zones
+        time = torch.stack([sim.metrics.totals["tick"][envs] * sim.dt, sim.episode[envs]], dim=1).float()
+        people = [sim.human.radius[envs], sim.human.length[envs]] if sim.human else []
+        rules = [wp.to_torch(a).float().expand(len(time), -1) for a in (zones.set.kind, zones.set.rule, zones.set.follows)]
         slots = torch.cat([
-            *(r[:, None] for r in rules), wp.to_torch(zones.set.on)[env].float()[:, None], zones.clearance[env].amin(0)[:, None],
-            zones.values[env], wp.to_torch(zones.set.turn)[env],
-        ], dim=1)  # fmt: skip
-        return torch.cat([time, sim.physics.body_q[env].flatten(), *people, slots.flatten()])
+            torch.stack([*rules, wp.to_torch(zones.set.on)[envs].float(), zones.clearance[envs].amin(1)], dim=2),
+            zones.values[envs], wp.to_torch(zones.set.turn)[envs],
+        ], dim=2)  # fmt: skip
+        return torch.cat([time, sim.physics.body_q[envs].flatten(1), *people, slots.flatten(1)], dim=1)
 
     def unpack(self, row):
         """A dictionary of NumPy arrays."""
@@ -198,77 +201,92 @@ def judge(hits):
 
 
 class Recorder:
-    """Keeps frames of one environment for replay. They stay on the GPU until `keep` is called, so recording never waits."""
+    """Keeps frames of the first environments for replay. They stay on the GPU until `keep` is called, so recording never waits."""
 
-    def __init__(self, simulation, env):
-        self.frames, self.env, self.waiting, self.kept = Frames(simulation), env, [], []
-        self.noted, self.hits, self.contacts, self.lost = simulation.noted, [], [np.zeros((0, len(NOTED)), dtype=np.float32)], 0
-        if self.noted:
-            self.noted.watch(RECORDED, env)
-        self.every = max(1, round(RECORD_EVERY_S / simulation.period))
+    def __init__(self, simulation, count):
+        self.sim, self.frames, self.every = simulation, Frames(simulation), max(1, round(RECORD_EVERY_S / simulation.period))
+        self.waiting, self.kept, self.contacts, self.lost = [], [], [np.zeros((0, 1 + len(NOTED)), dtype=np.float32)], 0
+        self.earlier = {}  # frames from before a break, by environment
+        self._watch(list(range(min(count, simulation.config.run.num_envs))))
 
-    def load(self, path):
-        """Go on from an earlier recording of the same run. The episode that was not finished starts again."""
+    def _watch(self, envs):
+        self.envs, self.going = envs, True
+        self.index = torch.tensor(envs, device=self.sim.episode.device)
+        self.sim.record(envs)
+
+    def load(self, path, before):
+        """Go on from an earlier recording of the same run. Episodes that were not finished start again. before: the environment in one that does not say so, because it is older."""
         with np.load(path) as data:
-            rows, contacts = data["frames"], data["contacts"] if "contacts" in data else self.contacts[0]
-            self.lost = int(data["contacts_lost"]) if "contacts" in data else 0
-        episode = int(self.frames.sim.episode[self.env])
-        self.kept, self.contacts = [rows[rows[:, 1] < episode]], [contacts[contacts[:, 0] < episode]]
+            new = "environments" in data
+            self._watch(data["environments"].tolist() if new else [before])
+            episode = self.sim.episode.cpu().numpy()
+            for env in self.envs:
+                rows = data[f"frames_{env}" if new else "frames"]
+                self.earlier[env] = rows[rows[:, 1] < episode[env]]
+                if f"contacts_{env}" in data:
+                    contacts = data[f"contacts_{env}"]
+                    contacts = contacts[contacts[:, 0] < episode[env]]
+                    self.contacts.append(np.insert(contacts, 0, env, axis=1))
+            self.lost = int(data["contacts_lost"]) if "contacts_lost" in data else 0
 
     def record(self, step):
-        if step % self.every == 0 and self.env is not None:
-            self.waiting.append(self.frames.pack(self.env))
-            if self.noted:
-                self.hits.append(self.noted.take(RECORDED))
+        if step % self.every == 0 and self.going:
+            self.waiting.append(self.frames.pack_all(self.index))
 
     def keep(self):
         """Move the frames to the CPU. Call it when the simulation waits anyway."""
-        sim = self.frames.sim
         if self.waiting:
-            self.kept.append(torch.stack(self.waiting).cpu().numpy())
+            self.kept.append(torch.stack(self.waiting, dim=1).cpu().numpy())
             self.waiting = []
-        if self.noted and self.env is not None:
-            self.hits.append(self.noted.take(RECORDED))
-            for taken in torch.stack(self.hits).cpu().numpy():
-                contacts, lost = read(taken, "recorded")
+        if self.going:
+            for contacts, lost in self.sim.new_contacts():
                 self.contacts.append(contacts)
                 self.lost += lost
-            self.hits = []
-        if self.env is not None and int(sim.episode[self.env]) >= sim.metrics.kept[1].shape[1]:
-            self.env = None  # its episodes that can count are over
-            if self.noted:
-                self.noted.watch(RECORDED, -1)
+                if lost:
+                    print(f"At least {lost} contacts with the person are missing in the recording. The results are complete", flush=True)
+            if bool((self.sim.episode[self.index] >= self.sim.metrics.kept[1].shape[1]).all()):
+                self.going = False  # their episodes that can count are over
 
     def save(self, path):
+        """Every environment on its own, so that opening one does not read the others."""
+        # shortcut: everything is in memory, and twice while it is saved. Write parts to the disk during the run if somebody has to record more than fits
         self.keep()
-        rows = np.concatenate(self.kept) if self.kept else np.zeros((0, self.frames.size), dtype=np.float32)
-        rows = rows[rows[:, 1] < self.frames.sim.metrics.rounds]  # only its counted episodes
-        contacts = np.concatenate(self.contacts)
-        contacts = contacts[contacts[:, 0] < self.frames.sim.metrics.rounds]
-        layout = dict(contacts=contacts, contact_columns=NOTED, contacts_lost=self.lost, step_s=self.frames.sim.dt)
+        rounds, contacts = self.sim.metrics.rounds, np.concatenate(self.contacts)
+        contacts = contacts[np.lexsort(contacts[:, 4::-1].T)]  # by environment, episode, step, link and part, because a GPU notes them in any order
+        arrays = {}
+        for i, env in enumerate(self.envs):
+            parts = [*([self.earlier[env]] if env in self.earlier else []), *(part[i] for part in self.kept)]
+            rows = np.concatenate(parts) if parts else np.zeros((0, self.frames.size), dtype=np.float32)
+            own = contacts[contacts[:, 0] == env, 1:]
+            rows = np.asfortranarray(rows[rows[:, 1] < rounds])  # only the counted episodes, and column by column, because that compresses better
+            arrays |= {f"frames_{env}": rows, f"contacts_{env}": own[own[:, 0] < rounds]}
+        layout = dict(environments=self.envs, contact_columns=NOTED, contacts_lost=self.lost, step_s=self.sim.dt)
         layout |= dict(robot_bodies=self.frames.robot_bodies, bodies=self.frames.bodies, people=self.frames.people, slots=self.frames.slots)
         # With the robot's name and the objects in it, playing it back needs neither the config nor your own classes.
-        config = self.frames.sim.config
+        config = self.sim.config
         objects = json.dumps([asdict(o) for o in config.task_class.objects(config.task_params)])
         obstacles = json.dumps([o.model_dump(mode="json") for o in config.obstacles])
         with replacing(path, "wb") as file:
-            np.savez_compressed(file, frames=rows, robot=config.robot.type, objects=objects, obstacles=obstacles, **layout)
+            np.savez_compressed(file, robot=config.robot.type, objects=objects, obstacles=obstacles, **layout, **arrays)
 
 
 class Recording:
-    """The recorded environment of a finished run, frame by frame."""
+    """A recorded environment of a run that is over, frame by frame."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, env):
         from hrisim.config import Obstacle, find_class
         from hrisim.scenario.tasks import Object
 
-        data = np.load(folder / "replay.npz")
-        self.rows, self.layout = data["frames"], Frames.__new__(Frames)
+        # An older recording has one environment, and no contacts.
+        of = {f"frames_{env}": "frames", f"contacts_{env}": "contacts"}
+        with np.load(folder / "replay.npz") as file:
+            data = {of.get(name, name): file[name] for name in file if name in of or not name.startswith(("frames_", "contacts_"))}
+        self.env, self.rows, self.layout = env, data["frames"], Frames.__new__(Frames)
         self.layout.bodies, self.layout.people, self.layout.slots = int(data["bodies"]), int(data["people"]), int(data["slots"])
         objects = [Object(**o) for o in json.loads(str(data["objects"]))]
-        obstacles = [Obstacle(**o) for o in json.loads(str(data["obstacles"]))] if "obstacles" in data else []  # older recordings have none
-        self.contacts = data["contacts"] if "contacts" in data else np.zeros((0, len(NOTED)))  # also missing in older ones
-        self.contact_times = self.contacts[:, 1] * float(data["step_s"]) if "contacts" in data else np.zeros(0)
+        obstacles = [Obstacle(**o) for o in json.loads(str(data["obstacles"]))] if "obstacles" in data else []  # also missing in older ones
+        self.contacts = data.get("contacts", np.zeros((0, len(NOTED))))
+        self.contact_times = self.contacts[:, 1] * float(data.get("step_s", 0))
         # A frame from the very last step of an episode has the number of the next one already, but still the old time.
         time, self.episodes = self.rows[:, 0], self.rows[:, 1].astype(int)
         self.episodes[:-1] -= (self.episodes[1:] == self.episodes[:-1]) & (time[1:] < time[:-1])
@@ -290,33 +308,45 @@ class Recording:
 class Player:
     """Plays a recording over and over, stops, and jumps to any moment. A moment is the number of its frame, because several can have the time 0."""
 
-    def __init__(self, recording, viewer, channel=None, results=None):
-        """channel: where requests come from and the position goes to, if anybody can control it. results: how each episode ended."""
-        self.recording, self.viewer, self.channel = recording, viewer, channel
+    def __init__(self, load, envs, viewer, channel=None, results=None, env=None):
+        """load: gives the recording of an environment. envs: which there are. channel: where requests come from and the position goes to, if anybody can control it.
+        results: how each episode ended, by environment and episode. env: the first to show."""
+        self.load, self.envs, self.viewer, self.channel, self.results = load, envs, viewer, channel, results or {}
         self.requests = channel.requests if channel else queue.Queue()
+        self.playing, self.speed = True, 1
+        self.open(envs[0] if env is None else env)
+
+    def open(self, env):
+        """Go to the beginning of this environment."""
+        self.env, self.recording = env, self.load(env)
+        recording = self.recording
         times, episodes = recording.rows[:, 0].astype(float), recording.episodes
         new = np.append(True, np.diff(episodes) != 0)[: len(recording)]
         gaps = np.full(len(recording), SHOWN_S)  # until the next frame. The last one of an episode stays longer, so that a contact in it can be read
         gaps[:-1] = np.where(new[1:], SHOWN_S, np.diff(times).clip(min=0))
         self.starts = np.append(0, np.cumsum(gaps))  # when each frame begins, if all episodes are played in a row
-        self.frame, self.clock, self.playing, self.speed, self.sought = 0, 0.0, True, 1, None
-        if channel:
+        self.frame, self.clock, self.sought = 0, 0.0, None
+        if self.channel:
             firsts = np.flatnonzero(new).tolist()
-            channel.send("recording", {"frames": len(recording), "speeds": SPEEDS, "episodes": [
-                {"episode": int(episodes[a]), "first": a, "frames": b - a, "duration_s": round(times[b - 1], 3), "result": (results or {}).get(int(episodes[a]))}
+            self.channel.send("recording", {"env": env, "frames": len(recording), "speeds": SPEEDS, "episodes": [
+                {"episode": int(episodes[a]), "first": a, "frames": b - a, "duration_s": round(times[b - 1], 3), "result": self.results.get((env, int(episodes[a])))}
                 for a, b in zip(firsts, [*firsts[1:], len(recording)])
             ]})  # fmt: skip
 
     def run(self):
         last = time.perf_counter()
-        while len(self.recording):
-            self.viewer.show(self.recording.frame(self.frame))
-            if self.channel:
-                when = round(float(self.recording.rows[self.frame, 0]), 3)
-                self.channel.send("player", {"frame": self.frame, "time_s": when, "playing": self.playing, "speed": self.speed, "sought": self.sought})
+        while True:
+            left = None  # seconds until the next frame, or as long as it takes if nothing is playing
+            if len(self.recording):
+                self.viewer.show(self.recording.frame(self.frame))
+                if self.channel:
+                    when = round(float(self.recording.rows[self.frame, 0]), 3)
+                    self.channel.send("player", {"env": self.env, "frame": self.frame, "time_s": when, "playing": self.playing, "speed": self.speed, "sought": self.sought})
+                if self.playing:
+                    left = max(0, self.starts[self.frame + 1] - self.clock) / self.speed
             requests = []
-            try:  # until the next frame, or for as long as it takes if nothing is playing
-                requests.append(self.requests.get(timeout=max(0, self.starts[self.frame + 1] - self.clock) / self.speed if self.playing else None))
+            try:
+                requests.append(self.requests.get(timeout=left))
                 while True:  # somebody who drags the bar sends many, and only the last position is worth drawing
                     requests.append(self.requests.get_nowait())
             except queue.Empty:
@@ -330,16 +360,21 @@ class Player:
 
     def advance(self, seconds):
         """Go on as far as this much real time takes it."""
-        if self.playing:
+        if self.playing and len(self.recording):
             self.clock = (self.clock + seconds * self.speed) % self.starts[-1]
             self.frame = int(np.searchsorted(self.starts, self.clock, side="right")) - 1
 
     def handle(self, request):
         """Do what was asked for. Returns what is wrong with it, or None."""
-        if "seek" in request:
+        if "open" in request:
+            if type(request["open"]) is not int or request["open"] not in self.envs:
+                return "open takes the number of an environment that was recorded"
+            if request["open"] != self.env:
+                self.open(request["open"])
+        elif "seek" in request:
             frame = request["seek"]
             if type(frame) is not int or not 0 <= frame < len(self.recording):
-                return f"seek takes the number of a frame, from 0 to {len(self.recording) - 1}"
+                return f"seek takes the number of a frame, and there are {len(self.recording)}, counted from 0"
             self.frame, self.clock, self.sought = frame, self.starts[frame], frame
         elif "play" in request:
             if type(request["play"]) is not bool:
@@ -350,26 +385,29 @@ class Player:
                 return f"speed takes one of {', '.join(map(str, SPEEDS))}"
             self.speed = request["speed"]
         else:
-            return "unknown request; send seek, play or speed"
+            return "unknown request; send open, seek, play or speed"
 
 
 def _results(folder):
-    """How each episode of the recorded environment ended, by its number."""
-    with contextlib.suppress(FileNotFoundError):
-        env = yaml.safe_load((folder / "config.resolved.yaml").read_text())["output"]["record_env"]
-        with open(folder / "episodes.csv") as file:
-            return {int(row["episode"]): row["result"] for row in csv.DictReader(file) if int(row["environment"]) == env}
+    """How each episode ended, by environment and episode."""
+    with contextlib.suppress(FileNotFoundError), open(folder / "episodes.csv") as file:
+        return {(int(row["environment"]), int(row["episode"])): row["result"] for row in csv.DictReader(file)}
 
 
-def replay(folder, port=None, live_port=None):
-    """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer.
+def replay(folder, port=None, live_port=None, env=None):
+    """Plays a recorded environment in the viewer, at normal speed and over and over. Returns the viewer. Raises ValueError if this one was not recorded.
 
-    live_port: where the website controls it, see docs/interfaces/http-api.md. Otherwise nobody can.
+    live_port: where the website controls it, see docs/interfaces/http-api.md. Otherwise nobody can. env: which one, otherwise the first.
     """
     from hrisim.runs.live import Channel  # which needs this module
 
-    recording = Recording(folder)
-    shown = Viewer(**recording.scene, port=port)
-    player = Player(recording, shown, Channel(live_port) if live_port else None, _results(folder))
+    envs = recorded(folder)
+    if not envs:
+        raise ValueError("the recording is damaged")
+    if env is not None and env not in envs:
+        raise ValueError(f"environment {env} was not recorded, only {envs[0]}" + (f" to {envs[-1]}" if len(envs) > 1 else ""))
+    first = Recording(folder, envs[0] if env is None else env)
+    shown = Viewer(**first.scene, port=port)
+    player = Player(lambda env: Recording(folder, env), envs, shown, Channel(live_port) if live_port else None, _results(folder), first.env)
     threading.Thread(target=player.run, daemon=True, name="replay").start()
-    return SimpleNamespace(viewer=shown, frames=len(recording))
+    return SimpleNamespace(viewer=shown, frames=len(first))

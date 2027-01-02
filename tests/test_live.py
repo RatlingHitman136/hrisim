@@ -12,6 +12,7 @@ import torch
 from conftest import WALL, make_config
 from websockets.asyncio.client import connect
 
+from hrisim import cli
 from hrisim.runs import runner, tracking, viewer
 from hrisim.runs.live import ALL_DONE, Channel, Live
 from hrisim.simulator.loop import Simulation
@@ -144,16 +145,17 @@ def test_the_status_file_follows_the_run(tmp_path, device):
     assert status["state"] == "failed" and "no fair start" in status["error"]
 
 
-def test_the_recorded_environment_covers_its_episodes(tmp_path, device):
-    folder, summary = runner.run(small(tmp_path, output={"folder": str(tmp_path), "record_env": 3}), device=device)
+def test_the_recorded_environment_covers_its_episodes(tmp_path, device, capsys):
+    folder, summary = runner.run(small(tmp_path, output={"folder": str(tmp_path), "record_envs": 4}), device=device)
     data = np.load(folder / "replay.npz")
-    frames = data["frames"]
+    frames = data["frames_3"]
     times = frames[:, 0]
     durations = [float(r["duration_s"]) for r in rows(folder) if r["environment"] == "3"]
     assert abs(len(frames) * 0.05 - sum(durations)) < 0.2, "20 frames per simulated second, for its two counted episodes"
     assert (np.diff(times) < 0).sum() == 1, "time starts again once, at the second episode"
     (folder / "config.yaml").unlink()  # it may name classes that are not there any more
-    shown = viewer.replay(folder)
+    assert cli.main(["replay", str(folder), "--env", "5"]) == 1 and "environment 5 was not recorded, only 0 to 3" in capsys.readouterr().err
+    shown = viewer.replay(folder, env=3)
     for _ in range(100):
         if shown.viewer.frame is None:
             time.sleep(0.05)

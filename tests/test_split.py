@@ -22,7 +22,7 @@ from hrisim.runs.folders import read_json
 from hrisim.runs.live import ALL_DONE
 from hrisim.runs.split import Split
 from hrisim.runs.viewer import Frames
-from hrisim.simulator.contact import OPEN, read
+from hrisim.simulator.contact import read
 from hrisim.simulator.loop import Simulation, SimulationError
 
 PERSON = {"type": "scripted", "motion": "reach", "speed": 1, "height": {"min": 1.5, "max": 1.9}}
@@ -72,12 +72,12 @@ def test_contacts_are_noted_for_an_environment_in_any_process(device):
     try:
         for env in (0, 4, -1):
             for sim in (whole, split):
-                sim.noted.watch(OPEN, env)
+                sim.noted.watch(env)
             a, b = [], []
             for _ in range(100):  # one episode
                 for sim, notes in ((whole, a), (split, b)):
                     sim.step()
-                    notes.append(read(sim.noted.take(OPEN).cpu().numpy(), "open")[0])
+                    notes.append(read(sim.noted.take().cpu().numpy())[0])
             a, b = np.concatenate(a), np.concatenate(b)
             assert np.allclose(a, b, atol=1e-3, equal_nan=True)
             found.append(len(a))
@@ -110,7 +110,7 @@ def test_zone_changes_reach_the_right_environments(both):
 
 
 def test_a_split_run_is_watched_stopped_and_goes_on_with_other_processes(tmp_path, monkeypatch, device):
-    config = make_config(run={"num_envs": 6, "episodes_per_env": 3, "episode_length_s": 1}, zones={"items": [NEAR]}, output={"folder": str(tmp_path / "runs"), "record_env": 4})
+    config = make_config(run={"num_envs": 6, "episodes_per_env": 3, "episode_length_s": 1}, zones={"items": [NEAR]}, output={"folder": str(tmp_path / "runs")})
     whole, summary = runner.run(config, device=device)
     watcher = Watcher(tmp_path / "split", [{"open": 5}])
     config.output.folder = str(tmp_path / "split")
@@ -124,7 +124,7 @@ def test_a_split_run_is_watched_stopped_and_goes_on_with_other_processes(tmp_pat
     folder, resumed = runner.run(config, device=device, folder=folder, resume=True, processes=2)
     same_episodes(rows(whole), rows(folder))
     assert all(row in rows(folder) for row in kept) and resumed["episodes"] == summary["episodes"]
-    frames = np.load(folder / "replay.npz")["frames"]
+    frames = np.load(folder / "replay.npz")["frames_4"]
     assert sorted(set(frames[:, 1])) == [0, 1, 2]
     assert abs(len(frames) * 0.05 - sum(float(r["duration_s"]) for r in rows(folder) if r["environment"] == "4")) < 0.3
 
@@ -164,13 +164,13 @@ def test_a_process_that_is_killed_ends_the_run_with_a_reason(person, tmp_path, m
             self.parts[1][1].kill()
 
     monkeypatch.setattr(Split, "step", losing)
-    config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path), "record_env": 3}, **person)
+    config = make_config(run={"num_envs": 4, "episode_length_s": 0.3}, output={"folder": str(tmp_path)}, **person)
     with pytest.raises(SimulationError, match="one of the processes ended early"):
         runner.run(config, device=device, processes=2)
     folder = next(tmp_path.glob("test-*"))
     assert len(rows(folder)) == 4 and (folder / FILE).exists(), "what was finished is kept"
     with np.load(folder / "replay.npz") as data:
-        assert set(data["frames"][:, 1]) >= {0} and len(data["contacts"]) == 0, "also of the recorded environment, which the lost process had"
+        assert set(data["frames_3"][:, 1]) >= {0} and len(data["contacts_3"]) == 0, "also of the recorded environment, which the lost process had"
     assert read_json(folder / "status.json")["state"] == "failed"
     if person:  # what the other process knows is kept, and the gap is reported
         with np.load(folder / "human.npz") as data:

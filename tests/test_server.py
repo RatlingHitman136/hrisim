@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 import uvicorn
 import yaml
@@ -291,7 +292,11 @@ def test_files_and_the_3d_view_are_passed_on(site, tmp_path):
     web.ask(f"/api/runs/{run}/stop", "POST")
     until(lambda: web.state(run) == "stopped")
     assert "no recording" in web.ask(view)[1]
+    assert web.ask(f"/api/runs/{run}")[1]["recorded_envs"] == []
+    np.savez(tmp_path / run / "replay.npz", environments=[0, 1, 2])
+    assert web.ask(f"/api/runs/{run}")[1]["recorded_envs"] == [0, 1, 2]
     (tmp_path / run / "replay.npz").write_text("")
+    assert web.ask(f"/api/runs/{run}")[1]["recorded_envs"] == [], "damaged, and the page still works"
     with pytest.raises(InvalidStatus):  # a view left open keeps trying, which must not start a replay
         connect(socket, subprotocols=["viser-v1"])
     time.sleep(1)  # as long as the fake replay would need to start

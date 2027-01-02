@@ -16,7 +16,7 @@ import torch
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from hrisim.simulator.contact import NOTED, OPEN, read
+from hrisim.simulator.contact import NOTED, read
 from hrisim.simulator.metrics import RESULTS
 from hrisim.simulator.statistics import rate
 from hrisim.runs.viewer import SHOWN_S, Frames
@@ -170,7 +170,7 @@ class Live:
         env = self.open if watched else -1
         if self.sim.noted and env != self.noting:  # so nothing from before, or from another environment, is ever shown
             self.noting, self.hits = env, []
-            self.sim.noted.watch(OPEN, env)
+            self.sim.noted.watch(env)
         if watched and now - self.shown >= 1 / UPDATES_PER_SECOND:
             self.shown = now
             self.send_env()
@@ -209,14 +209,14 @@ class Live:
             totals["window"][env], totals["window_near"][env], sim.physics.body_qd[env, main, :3].norm(), (target - sim.task.goal()[0][env]).norm(),
             sim.episode[env].float(), (totals["violated"][env] > 0).float(), sim.ended[env].float(),
         ])  # fmt: skip
-        hits = [sim.noted.take(OPEN)] if sim.noted else []
+        hits = [sim.noted.take()] if sim.noted else []
         row = torch.cat([numbers, self.frames.pack(env), *hits]).cpu().numpy()
         totals["window"][env] = NOT_VALID
         totals["window_near"][env] = NOT_VALID
         frame = self.frames.unpack(row[7 : 7 + self.frames.size])
         if hits:
             episode = row[4] - row[6]  # once an episode ended, `sim.episode` is the next one, while the frame still shows the old one
-            self.hits += [(self.shown, hit) for hit in read(row[7 + self.frames.size :], "open")[0]]
+            self.hits += [(self.shown, hit) for hit in read(row[7 + self.frames.size :])[0]]
             self.hits = [(seen, hit) for seen, hit in self.hits if self.shown - seen < SHOWN_S and hit[0] == episode]
             frame["contacts"] = np.array([hit for _, hit in self.hits]).reshape(-1, len(NOTED))
         if self.viewer is not None:

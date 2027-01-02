@@ -86,3 +86,4 @@ What was decided and why. Decisions marked *for now* are expected to be revisite
 | 2027-01-01 | The person's next activity is handed over ahead of time, and lasts at least 0.1 s | The person must be the same for a controller at 50 Hz and one at 500 Hz |
 | 2027-01-01 | `reach`, `walk_in` and `walk_across` keep their own formulas, without the new clock | Their results stay identical, and no config could use the clock with them |
 | 2027-01-01 | Users can write behaviors, but not yet movements | The interface of movements may still change with hands and recordings |
+| 2027-01-02 | Record the first 32 environments unless the config says another number, instead of a single chosen one | Which one is interesting is known only after the run. All of them would take gigabytes of memory in large runs |

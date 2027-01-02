@@ -17,15 +17,20 @@ FIRST = {"touching": 0, "any": 0, "holds": 0, "speed": UNKNOWN, "force": UNKNOWN
 # What is noted of a single contact. step: physics steps of the episode so far. link: as in the robot's `links`. part: as in HUMAN_LINKS. x, y, z: on the
 # surface of that part. toward: where the robot pushes, of length 1. force_n and over_limit are NaN if they are not known.
 NOTED = ("episode", "step", "link", "part", "x", "y", "z", "toward_x", "toward_y", "toward_z", "speed_mps", "force_n", "over_limit")
-OPEN, RECORDED = range(2)  # the two environments of which every contact is noted. They can be the same one
-ROOM = 256  # contacts of each between two looks, which come 20 times per second
+Row = wp.types.vector(length=len(NOTED), dtype=float)
+ROOM = 256  # contacts of the open environment between two looks, which come 20 times per second
 
 
 @wp.struct
 class Notes:
-    env: wp.array(dtype=int)  # which ones, or -1
-    count: wp.array(dtype=int)  # contacts since the last look, also those without room
-    rows: wp.array3d(dtype=float)
+    """Every single contact, of the open environment for the live view and of the recorded ones for the recording. An environment can be both."""
+
+    env: wp.array(dtype=int)  # the open one, or -1
+    count: wp.array(dtype=int)  # its contacts since the last look, also those without room
+    rows: wp.array2d(dtype=float)
+    recorded: wp.array(dtype=int)  # 1 for each environment that is
+    log_count: wp.array(dtype=int)  # the same for all of them together
+    log: wp.array2d(dtype=float)  # the environment, and then as in `rows`
 
 
 @wp.struct
@@ -49,24 +54,20 @@ def impact(speed: float, robot: float, person: float, stiffness: float) -> float
 
 
 @wp.func
-def note(notes: Notes, env: int, episode: int, step: int, link: int, part: int, point: wp.vec3, toward: wp.vec3, speed: float, force: float, over: float):
-    for i in range(2):
-        if notes.env[i] != env:
-            continue
-        row = 1 * notes.count[i]  # only this environment writes here
-        notes.count[i] = row + 1
-        if row >= notes.rows.shape[1]:
-            continue  # `read` reports it
-        notes.rows[i, row, 0] = float(episode)
-        notes.rows[i, row, 1] = float(step)
-        notes.rows[i, row, 2] = float(link)
-        notes.rows[i, row, 3] = float(part)
-        for k in range(3):
-            notes.rows[i, row, 4 + k] = point[k]
-            notes.rows[i, row, 7 + k] = toward[k]
-        notes.rows[i, row, 10] = speed
-        notes.rows[i, row, 11] = force
-        notes.rows[i, row, 12] = over
+def note(notes: Notes, env: int, row: Row):
+    """What has no room is only counted, and reported by who reads it."""
+    if notes.env[0] == env:
+        i = 1 * notes.count[0]  # only this environment writes here
+        notes.count[0] = i + 1
+        if i < notes.rows.shape[0]:
+            for k in range(notes.rows.shape[1]):
+                notes.rows[i, k] = row[k]
+    if notes.recorded[env] == 1:
+        i = wp.atomic_add(notes.log_count, 0, 1)
+        if i < notes.log.shape[0]:
+            notes.log[i, 0] = float(env)
+            for k in range(notes.rows.shape[1]):
+                notes.log[i, 1 + k] = row[k]
 
 
 @wp.kernel
@@ -129,31 +130,34 @@ def _look(
                 over = 1.0
             else:
                 over = 0.0
-            note(notes, env, episode[env], tick[env] + 1, link, i, point, push, speed, wp.where(force < 0.0, wp.nan, force), over)
+            note(notes, env, Row(
+                float(episode[env]), float(tick[env] + 1), float(link), float(i), point[0], point[1], point[2], push[0], push[1], push[2],
+                speed, wp.where(force < 0.0, wp.nan, force), over,
+            ))  # fmt: skip
 
 
 class Noted:
-    """Every single contact of two environments, for those who look at them."""
+    """Every single contact of the open environment, for the live view."""
 
     def __init__(self, env, count, rows):
         self.env, self.count, self.rows = env, count, rows
 
-    def watch(self, which, env):
-        """From now on, note the contacts of this environment for OPEN or RECORDED. env: -1 for none."""
-        self.env[which], self.count[which] = env, 0
+    def watch(self, env):
+        """From now on, note the contacts of this environment, or -1 for none."""
+        self.env[0], self.count[0] = env, 0
 
-    def take(self, which):
+    def take(self):
         """What was noted since the last time, as one row of numbers for `read`. This does not wait for the GPU."""
-        taken = torch.cat([self.count[which : which + 1].float(), self.rows[which].flatten()])
-        self.count[which] = 0
+        taken = torch.cat([self.count.float(), self.rows.flatten()])
+        self.count[0] = 0
         return taken
 
 
-def read(taken, whose):
-    """The contacts in a row of numbers, K x NOTED, and how many had no room. whose: for the message about those."""
+def read(taken):
+    """The contacts in a row of numbers, K x NOTED, and how many had no room."""
     count = int(taken[0])
     if (lost := max(count - ROOM, 0)) > 0:
-        print(f"{lost} contacts of the {whose} environment are not shown, because there were too many at once. The results are complete", flush=True)
+        print(f"{lost} contacts of the open environment are not shown, because there were too many at once. The results are complete", flush=True)
     return np.array(taken[1:].reshape(ROOM, len(NOTED))[:count]), lost
 
 
@@ -177,8 +181,10 @@ class Contact:
             shape = (physics.n, links.body.shape[0], len(HUMAN_LINKS)) if name == "touching" else physics.n
             setattr(self.hits, name, wp.zeros(shape, dtype=float if name in ("speed", "force") else int, device=device))
         self.tick, self.episode, self.notes = tick, episode, Notes()
-        self.notes.env, self.notes.count = wp.full(2, -1, dtype=int, device=device), wp.zeros(2, dtype=int, device=device)
-        self.notes.rows = wp.zeros((2, ROOM, len(NOTED)), dtype=float, device=device)
+        self.notes.env, self.notes.count = wp.full(1, -1, dtype=int, device=device), wp.zeros(1, dtype=int, device=device)
+        self.notes.rows = wp.zeros((ROOM, len(NOTED)), dtype=float, device=device)
+        self.notes.recorded, self.notes.log_count = wp.zeros(physics.n, dtype=int, device=device), wp.zeros(1, dtype=int, device=device)
+        self.notes.log = wp.zeros((1024 + 16 * physics.n, 1 + len(NOTED)), dtype=float, device=device)  # between two looks, which come every 50 control steps
         self.noted = Noted(*(wp.to_torch(a) for a in (self.notes.env, self.notes.count, self.notes.rows)))
         self.found = {name: wp.to_torch(getattr(self.hits, name)) for name in FIRST}
 
@@ -192,6 +198,19 @@ class Contact:
         shapes = [wp.from_torch(h.radius), wp.from_torch(h.length)]
         inputs = [held, h.separation_wp, p.next_body_q_wp, p.next_body_qd_wp, self.center, self.links, h.body, *shapes, *self.values, self.tick, self.episode]
         wp.launch(_look, p.n, inputs=inputs, outputs=[self.notes, self.hits], device=self.device)
+
+    def record(self, envs):
+        """From now on, note the contacts of these environments for the recording."""
+        recorded = wp.to_torch(self.notes.recorded)
+        recorded[:] = 0
+        recorded[envs] = 1
+
+    def logged(self):
+        """Every contact of the recorded environments since the last time, as in `Notes.log`, and how many had no room. This waits for the GPU."""
+        count, log = wp.to_torch(self.notes.log_count), wp.to_torch(self.notes.log)
+        found = int(count)
+        count[:] = 0
+        return log[:found].cpu().numpy().copy(), max(found - len(log), 0)
 
     def columns(self):
         """Speed, force, body part, and 1 or 0 for over the limit or not. NaN where it is not known."""

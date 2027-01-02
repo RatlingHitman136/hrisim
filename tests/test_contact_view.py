@@ -15,9 +15,10 @@ from test_resume import stop_after
 from hrisim.config import HUMAN_LINKS
 from hrisim.robot.models.cart import CART as CART_MODEL
 from hrisim.runs import runner
+from hrisim.runs.folders import recorded as environments
 from hrisim.runs.live import Live
 from hrisim.runs.viewer import SHOWN_S, Frames, Player, Recording, Viewer
-from hrisim.simulator.contact import NOTED, OPEN, RECORDED, ROOM, read
+from hrisim.simulator.contact import NOTED, ROOM, read
 from hrisim.simulator.loop import Simulation
 
 MEETS = {**REACHING, "target": [0.25, 0.1, 0.5], "speed": {"min": 0.8, "max": 1.6}, "body_parts": {"hand": HAND}}
@@ -25,8 +26,16 @@ STILL = {"type": "helpers:Still"}
 column = {name: i for i, name in enumerate(NOTED)}
 
 
-def noted(sim, which):
-    return read(sim.noted.take(which).cpu().numpy(), "test")
+def noted(sim):
+    """What the live view gets."""
+    return read(sim.noted.take().cpu().numpy())
+
+
+def logged(sim):
+    """What the recording gets, from the one environment that is recorded."""
+    [(contacts, lost)] = sim.new_contacts()
+    assert lost == 0 and len(set(contacts[:, 0])) <= 1
+    return contacts[:, 1:]
 
 
 @pytest.mark.parametrize("scene", ["person", "cart"])
@@ -36,11 +45,11 @@ def test_point_direction_and_speed_are_right(scene, device):
     if scene == "cart":  # drives straight at somebody who stands there
         sections = dict(CART, human={"type": "scripted", "motion": "walk_in", "speed": 1, "start_delay_s": 99, "position": [1, 0.1, 0], "target": [0, 0.1, 0]})
     sim = Simulation(make_config(run={"episode_length_s": 5}, **sections), device)
-    sim.noted.watch(RECORDED, 3)
+    sim.record([3])
     found = 0
     for step in range(1, 1200):
         sim.step()
-        for hit in noted(sim, RECORDED)[0]:
+        for hit in logged(sim):
             body, part = sim.human.body, int(hit[column["part"]])
             get = lambda name: wp.to_torch(getattr(body, name))[3, part].cpu().numpy()
             point, toward = hit[4:7], hit[7:10]
@@ -63,26 +72,30 @@ def test_point_direction_and_speed_are_right(scene, device):
 def test_who_stands_still_before_a_fair_start_notes_nothing(device):
     scene = Scene(device)
     hand = scene.sim.robot_view.ee_position
-    scene.sim.noted.watch(OPEN, 2)
+    scene.sim.noted.watch(2)
     scene.sim.metrics.held[2] = True
     scene.put("right_hand", hand, 0.5)
     scene.look()
-    assert len(noted(scene.sim, OPEN)[0]) == 0
+    assert len(noted(scene.sim)[0]) == 0
     scene.sim.metrics.held[2] = False
     scene.look()
-    assert len(noted(scene.sim, OPEN)[0]) >= 1
+    assert len(noted(scene.sim)[0]) >= 1
 
 
 def test_contacts_without_room_are_counted(device, capsys):
     scene = Scene(device)
-    scene.sim.noted.watch(OPEN, 2)
-    scene.sim.noted.count[OPEN] = ROOM  # full
-    other = scene.sim.noted.rows[RECORDED].clone()
+    scene.sim.noted.watch(2)
+    scene.sim.noted.count[0] = ROOM  # full
+    scene.sim.record([2])
+    log = scene.sim.contact.notes.log
+    wp.to_torch(scene.sim.contact.notes.log_count)[0] = len(log)
     scene.put("right_hand", scene.sim.robot_view.ee_position, 0.5)
     scene.look()
-    contacts, lost = noted(scene.sim, OPEN)
+    contacts, lost = noted(scene.sim)
     assert len(contacts) == ROOM and lost >= 1 and f"{lost} contact" in capsys.readouterr().out
-    assert torch.equal(scene.sim.noted.rows[RECORDED], other), "nothing is written past the end"
+    [(contacts, more)] = scene.sim.new_contacts()
+    assert len(contacts) == len(log) and more == lost
+    assert len(scene.sim.new_contacts()[0][0]) == 0, "the next look begins again"
 
 
 @pytest.fixture
@@ -107,7 +120,7 @@ def test_the_live_view_shows_each_contact_of_the_open_environment_only(clock, de
     config = make_config(run={"num_envs": 4, "episodes_per_env": 99, "episode_length_s": 3}, human=MEETS, controller={**STILL, "rate_hz": 500})
     sim = Simulation(config, device)
     live, frames = watch(sim, 1)
-    sim.noted.watch(RECORDED, 1)
+    sim.record([1])
 
     def go(until, most=3000):
         del frames[:]
@@ -122,22 +135,22 @@ def test_the_live_view_shows_each_contact_of_the_open_environment_only(clock, de
 
     seen = lambda: len(frames) > 0 and len(frames[-1]["contacts"]) > 0
     go(seen)
-    shown, kept = frames[-1]["contacts"], noted(sim, RECORDED)[0]
+    shown, kept = frames[-1]["contacts"], logged(sim)
     assert np.array_equal(shown, kept) and shown[:, column["force_n"]].max() > 1
     go(lambda: shown[0].tolist() not in frames[-1]["contacts"].tolist() if frames else False)
     assert len(frames) == pytest.approx(20, abs=1), "visible for one second"
 
     live.channel.requests.put({"open": 3})
-    sim.noted.watch(RECORDED, 3)
+    sim.record([3])
+    logged(sim)
     go(lambda: len(frames) > 0)
     assert len(frames[0]["contacts"]) == 0, "nothing of the environment that was open before"
     go(seen)
-    shown, kept = frames[-1]["contacts"], noted(sim, RECORDED)[0]
+    shown, kept = frames[-1]["contacts"], logged(sim)
     assert np.array_equal(shown, kept[-len(shown) :])
 
     live.channel.watched = False
-    sim.noted.watch(RECORDED, 3)
-    go(lambda: sim.noted.count[RECORDED] > 0)
+    go(lambda: len(logged(sim)) > 0)
     live.channel.watched = True
     go(lambda: len(frames) > 0)
     assert len(frames[0]["contacts"]) == 0, "nothing from the time in which nobody watched"
@@ -145,18 +158,24 @@ def test_the_live_view_shows_each_contact_of_the_open_environment_only(clock, de
 
 @pytest.fixture(scope="module")
 def recorded(device, tmp_path_factory):
-    """Episodes that end with the first contact, so it always comes after the last frame. Environment 3 is the one recorded, which is in the second part of a split run."""
+    """Episodes that end with the first contact, so it always comes after the last frame. All environments are recorded."""
     config = make_config(
         run={"num_envs": 4, "episodes_per_env": 4, "episode_length_s": 2}, human=MEETS, controller=STILL, monitor={"mode": "reset"},
-        zones={"items": [{"name": "person", "attach_to": "human"}]}, output={"folder": str(tmp_path_factory.mktemp("runs")), "record_env": 3},
+        zones={"items": [{"name": "person", "attach_to": "human"}]}, output={"folder": str(tmp_path_factory.mktemp("runs"))},
     )  # fmt: skip
     return config, runner.run(config, device=device)[0]
 
 
 def test_a_recording_has_every_contact_and_shows_it(recorded):
     config, folder = recorded
-    recording = Recording(folder)
-    rows = [row for row in csv.DictReader(open(folder / "episodes.csv")) if row["environment"] == "3"]
+    assert sum(contacts_of(folder, env) for env in range(4)) >= 4
+
+
+def contacts_of(folder, env):
+    """Compares the recording of an environment with the results. Returns in how many episodes there was a contact."""
+    recording = Recording(folder, env)
+    rows = [row for row in csv.DictReader(open(folder / "episodes.csv")) if row["environment"] == str(env)]
+    assert abs(len(recording) * 0.05 - sum(float(row["duration_s"]) for row in rows)) < 0.4
     touched = 0
     for row in rows:
         here = recording.contacts[recording.contacts[:, 0] == int(row["episode"])]
@@ -168,13 +187,14 @@ def test_a_recording_has_every_contact_and_shows_it(recorded):
             last = np.flatnonzero(recording.episodes == int(row["episode"]))[-1]
             assert np.array_equal(recording.frame(last)["contacts"], here), "it came after the last frame, and is shown there"
             assert len(recording.frame(last - 3)["contacts"]) == 0 and len(recording.frame((last + 1) % len(recording))["contacts"]) == 0
-    assert touched >= 2 and all((np.diff(recording.rows[recording.episodes == e, 0]) >= 0).all() for e in range(4)), "every frame belongs to the episode that it shows"
+    assert all((np.diff(recording.rows[recording.episodes == e, 0]) >= 0).all() for e in range(4)), "every frame belongs to the episode that it shows"
+    return touched
 
 
 def test_the_player_shows_the_contact_at_the_end_of_an_episode_long_enough(recorded):
     """Its episodes are those of the contacts, although the last frame of each is stored with the number of the next one."""
-    sent, recording = {}, Recording(recorded[1])
-    player = Player(recording, None, SimpleNamespace(requests=None, send=sent.__setitem__))
+    sent, recording = {}, Recording(recorded[1], 3)
+    player = Player(lambda env: recording, [3], None, SimpleNamespace(requests=None, send=sent.__setitem__))
     for episode in sent["recording"]["episodes"]:
         player.handle({"seek": episode["first"]})
         assert len(recording.frame(player.frame)["contacts"]) == 0
@@ -207,14 +227,20 @@ def test_split_and_resumed_runs_have_the_same_contacts(recorded, device, monkeyp
     assert 4 <= part["episodes"]["total"] < 16
     runner.run(config, device=device, folder=folder, resume=True, processes=2)
     a, b = (np.load(path / "replay.npz") for path in (whole, folder))
-    assert len(a["contacts"]) >= 2 and np.allclose(a["contacts"], b["contacts"], atol=1e-3, rtol=1e-3, equal_nan=True) and b["contacts_lost"] == 0
-    assert a["contact_columns"].tolist() == list(NOTED) and a["frames"].shape == b["frames"].shape
+    assert a["environments"].tolist() == b["environments"].tolist() == [0, 1, 2, 3] and b["contacts_lost"] == 0
+    for env in range(4):
+        assert np.allclose(a[f"contacts_{env}"], b[f"contacts_{env}"], atol=1e-3, rtol=1e-3, equal_nan=True), env
+        assert abs(len(a[f"frames_{env}"]) - len(b[f"frames_{env}"])) <= 2, "an episode that started again can have its frames a bit earlier or later"
+    assert sum(len(a[f"contacts_{env}"]) for env in range(4)) >= 4 and a["contact_columns"].tolist() == list(NOTED)
 
 
 def test_an_older_recording_still_plays(recorded, tmp_path):
     with np.load(recorded[1] / "replay.npz") as data:
-        np.savez(tmp_path / "replay.npz", **{name: data[name] for name in data if name not in ("contacts", "contact_columns", "contacts_lost", "step_s")})
-    old, new = Recording(tmp_path), Recording(recorded[1])
+        kept = ("robot", "objects", "obstacles", "robot_bodies", "bodies", "people", "slots")
+        np.savez(tmp_path / "replay.npz", frames=data["frames_3"], **{name: data[name] for name in kept})
+    (tmp_path / "config.resolved.yaml").write_text("output: {record_env: 3}")
+    assert environments(tmp_path) == [3]
+    old, new = Recording(tmp_path, 3), Recording(recorded[1], 3)
     assert len(old) == len(new) and all(len(old.frame(i)["contacts"]) == 0 for i in range(len(old)))
 
 
