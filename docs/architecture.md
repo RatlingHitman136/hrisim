@@ -68,7 +68,7 @@ A run has two loops. The slow one decides and the fast one moves. The exact orde
 | Zones | Measures clearance for every link and zone | Some distance functions |
 | Safety monitor | Detects violations, then logs, tells the robot to stop, or resets | Nothing |
 | Collisions | Finds contact between the robot and obstacles | Contacts |
-| Contact | Estimates how hard the robot hits the person, at the moment they meet | Nothing |
+| Contact | Estimates how hard the robot hits the person, at the moment they meet. Notes every contact of the open and the recorded environments | Nothing |
 | Counters | Add up the metrics of each episode on the GPU | Nothing |
 | Reset | Draws new starts and checks that they are fair | Reset per environment |
 | Observe | Builds the observation groups that were asked for | Jacobian, mass matrix, gravity* |
@@ -133,9 +133,20 @@ A person with a `motion` is a function of time. A person with a `behavior` is th
 
 - **Tile colors** show either what is happening now or the result of the last episode. *Now* is running, violated in this episode, or finished with all episodes. *Last episode* is success, failure, violated a zone, timeout or invalid. A violation counts more than how the episode ended, because by default it does not end it.
 - **Short violations still show up.** A violation can last a single physics step of 2 ms. Each live value is therefore the worst one since the previous update, not the latest one.
+- **Contacts with the person stay visible for a second.** A contact can begin and end between two updates as well. So the fast loop notes each one, for the open and the recorded environments only. For the live view, the notes travel in the same copy as the picture.
+
+  | What you see | What it means |
+  | --- | --- |
+  | Ball | The point of contact, on the surface of the body part. It stays there while the person moves on |
+  | Arrow | Where the robot pushes. 1 mm per newton, but at least 6 and at most 30 cm. Without an estimated force, all have the shortest length |
+  | Body part as a wire frame | It was hit. Its zone and the arrow remain visible through it |
+  | Text | The [estimated force and the speed](interfaces/metrics.md#contact-with-the-person) of its hardest contact, and whether any was over the limit |
+  | Color | Magenta over the limit, blue below it, dark gray if at least one could not be judged |
+
+  A recording shows every contact. The live view clears them when a new episode begins. So it misses one that comes after the last picture of an episode, and pictures are 50 ms apart. That is more simulated time if the run is faster than real time.
 - **Watching should not slow the simulation.** The run copies one environment and the viewer draws it in its own thread, so the simulation never waits for it. Watching cost 3.8% to 4.3% in the tests, without a browser drawing on the same computer. If the browser cannot keep up, updates are skipped. Nothing is sent when nobody is watching.
 - **Watching never changes the results.** The viewer gets its own copy of the open environment, so its pause, step and reset buttons and its option to pull on bodies have no effect. Zone editing remains, and [marks the results as edited](interfaces/zones.md#changing-zones-during-a-run).
-- **The view runs at simulation speed,** which can be faster or slower than real time. The recorded environment can be replayed at normal speed.
+- **The view runs at simulation speed,** which can be faster or slower than real time. A [recorded](interfaces/run-config.md#what-is-recorded) environment of a run that is over can be paused, rewound and played at another speed. The website shows two grids then: the recorded environments, where a click plays one, and below them the others with their results.
 - **A run has one viewer,** so two people watching the same run see the same environment.
 
 ## Starting, stopping and resuming

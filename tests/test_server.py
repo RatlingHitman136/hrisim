@@ -10,11 +10,12 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 import uvicorn
 import yaml
 from conftest import WALL, raw_config
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 
 from hrisim import config
@@ -291,13 +292,58 @@ def test_files_and_the_3d_view_are_passed_on(site, tmp_path):
     web.ask(f"/api/runs/{run}/stop", "POST")
     until(lambda: web.state(run) == "stopped")
     assert "no recording" in web.ask(view)[1]
+    assert web.ask(f"/api/runs/{run}")[1]["recorded_envs"] == []
+    np.savez(tmp_path / run / "replay.npz", environments=[0, 1, 2])
+    assert web.ask(f"/api/runs/{run}")[1]["recorded_envs"] == [0, 1, 2]
     (tmp_path / run / "replay.npz").write_text("")
+    assert web.ask(f"/api/runs/{run}")[1]["recorded_envs"] == [], "damaged, and the page still works"
     with pytest.raises(InvalidStatus):  # a view left open keeps trying, which must not start a replay
         connect(socket, subprotocols=["viser-v1"])
     time.sleep(1)  # as long as the fake replay would need to start
     assert read_json(tmp_path / run / "arguments.json")[0] == "run"
     until(lambda: web.ask(view)[0] == 200)
     assert web.ask(view)[1]["from"] == "replay"
+
+
+def test_a_recording_is_controlled_only_while_it_is_open(site, tmp_path):
+    web, made = site(), []
+    for _ in range(2):
+        made.append(web.start()[1]["id"])
+        until(lambda: web.state(made[-1]) == "running")
+        web.ask(f"/api/runs/{made[-1]}/stop", "POST")
+        until(lambda: web.state(made[-1]) == "stopped")
+        (tmp_path / made[-1] / "replay.npz").write_text("")
+    live = [f"ws://127.0.0.1:{web.port}/api/runs/{run}/live" for run in made]
+    started = lambda run: read_json(tmp_path / run / "arguments.json")[0] == "replay"
+
+    def opened(run):
+        until(lambda: web.ask(f"/api/runs/{run}/viewer/")[0] == 200)
+
+    for address in live:
+        with pytest.raises(InvalidStatus):
+            connect(address)
+    time.sleep(1)
+    assert not started(made[0]) and not started(made[1]), "asking for the controls starts nothing"
+    opened(made[0])
+    with connect(live[0]) as first:
+        assert json.loads(first.recv())["type"] == "grid"
+        first.send('{"seek": 3}')
+        assert json.loads(first.recv())["request"] == {"seek": 3}
+        with pytest.raises(InvalidStatus):
+            connect(live[1])
+        opened(made[1])
+        with pytest.raises(ConnectionClosed):  # so that its page can say why
+            first.recv(timeout=10)
+    with pytest.raises(InvalidStatus):
+        connect(live[0])
+    connect(live[1]).close()
+
+    (tmp_path / made[1] / "arguments.json").unlink()
+    opened(made[1])
+    assert not (tmp_path / made[1] / "arguments.json").exists(), "it is still the same replay"
+    os.utime(tmp_path / made[1] / "replay.npz", (1, 1))
+    opened(made[1])
+    assert started(made[1]), "a run that went on has a new recording"
 
 
 def test_a_robot_named_by_its_import_path_is_replayed_only_in_a_terminal(site, tmp_path):

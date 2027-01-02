@@ -53,14 +53,14 @@ A run is identified by the name of its folder, such as `reach-zones-20261215-103
 | `GET /` | The page |
 | `GET /api/runs` | All runs, newest first: id, name, state, episodes done and planned, success rate, start and end time, whether it was edited, whether it `can_resume`, how many `processes` it uses, and the error of a failed run |
 | `POST /api/runs` | Starts a run, or queues it. Body: `{"config": "<the config file as text>"}`, and if you like `"processes"`, how many share the work, 1 by default. Answers `201` with the id, or `400` with the list of problems the config check found |
-| `GET /api/runs/{id}` | The run as in the list, plus `summary` once there is one, `num_envs`, and `recorded_env` if it can be replayed |
+| `GET /api/runs/{id}` | The run as in the list, plus `summary` once there is one, `num_envs`, and `recorded_envs`, a list of those that can be replayed |
 | `POST /api/runs/{id}/stop` | Stops a running run after its current control step, or takes a queued one out of the queue. `409` if it is over |
 | `POST /api/runs/{id}/resume` | Puts a stopped or failed run into the queue, to go on from its last checkpoint. `409` if it cannot |
 | `GET /api/runs/{id}/grid` | The newest grid, see below. For a run that is over, it comes from `episodes.csv` |
 | `GET /api/runs/{id}/files/{name}` | `episodes.csv`, `summary.json`, `config.yaml`, `config.resolved.yaml`, `changes.jsonl` or `log.txt` |
 | `GET /api/examples` | The examples that ship with the tool and those in your own `examples` folder, to start from |
-| `WebSocket /api/runs/{id}/live` | The run's live connection, see below |
-| `/api/runs/{id}/viewer/` | The 3D view of the open environment. For a run that is over, a replay of its recorded environment. One replay plays at a time |
+| `WebSocket /api/runs/{id}/live` | The run's live connection, see below. For a run that is over, the [controls of its recording](#controlling-a-recording), as long as that is open |
+| `/api/runs/{id}/viewer/` | The 3D view of the open environment. For a run that is over, this starts a replay of its recorded environments, beginning with the first. One replay plays at a time, so opening another one ends the first |
 | `/mlflow/` | The MLflow interface, for looking only |
 
 Errors are JSON: `{"error": "<what went wrong, for people>"}`. A refused config also has `problems`, a list.
@@ -99,6 +99,27 @@ Each change applies to all environments, or only to those listed in `"envs": [0,
 - Only keep-out zones that stay in the environment can be added: no human, behavior or half space.
 - Changes are written to `changes.jsonl` with their simulated time, and the results are marked as edited.
 
+### Controlling a recording
+
+Once the 3D view of a run that is over has been opened, its live connection moves through the recording. Opening only this connection never starts a replay: it is refused until there is one, which takes some seconds.
+
+| Type | When | Fields |
+| --- | --- | --- |
+| `recording` | After connecting, and when another environment was opened | `env`, the environment. `frames`, how many there are. `speeds` that can be chosen. `episodes`, each with its number `episode`, its `first` frame, its `frames`, `duration_s`, and its `result`, or `null` if it was not finished |
+| `player` | When something changes, up to 20 times per second | `env`, `frame`, `time_s` in its episode, `playing`, `speed`, and `sought`, the frame that somebody asked for last |
+| `answer` | After a request that makes no sense | As above, with `ok` false |
+
+| Request | What it does |
+| --- | --- |
+| `{"open": 12}` | Shows this environment from its beginning. Nothing happens if it is open already |
+| `{"seek": 120}` | Shows this frame, counted from 0 over all episodes. It goes on from there, or stays if the replay is paused |
+| `{"play": false}` | Pauses, and `true` goes on |
+| `{"speed": 0.5}` | Plays at half the normal speed |
+
+- **A moment is the number of a frame, not a time,** because several frames have the time 0 while the robot waits for a fair start. Frames are usually 50 ms apart.
+- **Everybody who watches shares one replay,** so they move it together, and see the same environment.
+- **After the last episode** it starts again with the first.
+
 ## Files in a run folder
 
 Next to the [results](metrics.md):
@@ -110,7 +131,18 @@ Next to the [results](metrics.md):
 | `changes.jsonl` | One line per zone change: `time_s` and the `change` |
 | `checkpoint.npz` | What a run needs to go on. A finished run has none |
 | `human.npz` | What the person did, if they have a behavior. See [metrics.md](metrics.md#humannpz) |
-| `replay.npz` | The recorded environment, 20 frames per simulated second. `hrisim replay <folder>` shows it |
+| `replay.npz` | The [recorded environments](run-config.md#what-is-recorded). `hrisim replay <folder> --env 12` shows one of them |
+
+`environments` in `replay.npz` lists them, and each has arrays of its own. `frames_12` is what environment 12 did, with one row per frame:
+
+| Numbers | What |
+| --- | --- |
+| 2 | Time in the episode, and the episode |
+| 7 for each of `bodies` | Position and orientation of every body: first the `robot_bodies`, then the body parts of the person, then the objects |
+| 2 for each of `people`, the body parts | The radius of each, then the length of each |
+| 16 for each of `slots`, the zones | Shape, rule, the body it follows, whether it is on, clearance, size (3), position (3), margin, orientation (4) |
+
+`contacts_12` has one row per contact, and `contact_columns` names its columns: `episode`, `step`, `link`, `part`, the point `x`, `y`, `z` on the surface of the body part, `toward_x`, `toward_y`, `toward_z`, `speed_mps`, `force_n` and `over_limit`. `step` counts the physics steps of the episode, and `step_s` is the length of one in seconds. `link` counts from 0 in the order of the robot's [`links`](robot.md), and `part` from 0 in this order: head, torso, left upper arm, lower arm and hand, the same three on the right, left leg, right leg. Points are in meters, in the same coordinates as the robot and the person. `toward` is where the robot pushes, and has length 1. Speed, force and limit are those of [`episodes.csv`](metrics.md#contact-with-the-person) for this contact alone, and not a number if they are not known. `contacts_lost` is how many had no room, normally 0. Older recordings have a single environment, in `frames`, and no contacts.
 
 ## MLflow
 

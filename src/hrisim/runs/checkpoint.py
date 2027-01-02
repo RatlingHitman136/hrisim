@@ -23,6 +23,15 @@ def settings(config):
     return json.dumps(config.resolved(), sort_keys=True)
 
 
+def same(one, other):
+    """Whether a run with one of these settings can go on with the other. What is recorded may differ: it goes on as it began."""
+    one, other = json.loads(one), json.loads(other)
+    for each in (one, other):
+        for name in ("record_envs", "record_env"):  # the second one is from older versions
+            each["output"].pop(name, None)
+    return one == other
+
+
 def save(folder, simulation, steps, real_s):
     metrics = simulation.metrics
     values, result, zone = (kept.cpu().numpy() for kept in metrics.kept)
@@ -38,7 +47,7 @@ def load(folder, config):
             saved = dict(data)
     except FileNotFoundError:
         raise CannotResume(f"{folder} has no checkpoint. It is finished, or ended before the first one") from None
-    if str(saved["settings"]) != settings(config):
+    if not same(str(saved["settings"]), settings(config)):
         raise CannotResume("the config was changed since the run was started, or the program was, so its parts would not fit together")
     return saved
 

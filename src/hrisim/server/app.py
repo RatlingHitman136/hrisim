@@ -97,30 +97,31 @@ class Replays:
 
     def __init__(self, command, allow=()):
         self.command, self.own = command, [part for name in allow for part in ("--allow", name)]
-        self.folder, self.program, self.port = None, None, None
+        self.folder, self.made, self.program, self.ports = None, None, None, {}
         self.lock = threading.Lock()
 
     def open(self, folder):
-        """Its port, after starting it if needed. It takes some seconds until something answers there. Raises NotPossible."""
+        """The port of its 3D view, after starting it if needed. It takes some seconds until something answers there. Raises NotPossible."""
         with self.lock:
-            if self.folder == folder and self.program.poll() is None:
-                return self.port
-            failed = self.folder == folder
+            made = (folder / "replay.npz").stat().st_mtime_ns  # a run that went on after a stop has a new recording
+            known = self.folder == folder and self.made == made
+            if known and self.program.poll() is None:
+                return self.ports["viewer_port"]
             self._end()
-            if failed:
+            if known:
                 raise NotPossible(f"The replay ended with an error. To see it: hrisim replay {folder}")
             if ":" in str(((yaml.safe_load((folder / "config.yaml").read_text()) or {}).get("robot") or {}).get("type")):
                 raise NotPossible(f"This robot was named by its import path, which never runs from here. In a terminal: hrisim replay {folder}")
-            self.folder, self.port = folder, free_port()
+            self.folder, self.made, self.ports = folder, made, {"viewer_port": free_port(), "live_port": free_port()}
             self.program = subprocess.Popen(
-                [*self.command, "replay", folder, "--port", str(self.port), *self.own], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                [*self.command, "replay", folder, "--port", str(self.ports["viewer_port"]), "--live-port", str(self.ports["live_port"]), *self.own], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 start_new_session=True, env=os.environ | {"CUDA_VISIBLE_DEVICES": ""},  # it draws on the CPU, so the GPU stays free for runs
             )  # fmt: skip
-            return self.port
+            return self.ports["viewer_port"]
 
-    def current(self, folder):
-        """The port, if this run is being played."""
-        return self.port if self.folder == folder else None
+    def current(self, folder, which):
+        """One of its ports, if this run is being played."""
+        return self.ports.get(which) if self.folder == folder else None
 
     def close(self):
         with self.lock:
@@ -130,7 +131,7 @@ class Replays:
         if self.program:
             self.program.terminate()
             self.program.wait()
-        self.folder = self.program = self.port = None
+        self.folder, self.made, self.program, self.ports = None, None, None, {}
 
 
 class Start(BaseModel):
@@ -239,12 +240,13 @@ def create_app(runs, token=None, mlflow_port=None):
             raise HTTPException(404, "There is no such run") from None
 
     def port_of(id, which):
-        """Where a running run listens, or None."""
+        """Where a running run listens, or the replay of one that is over. None if there is neither: this must never start one."""
         try:
-            status = runs.status(runs.find(id))
+            folder = runs.find(id)
+            status = runs.status(folder)
         except KeyError:
             return None
-        return status.get(which) if status.get("state") == "running" else None
+        return status.get(which) if status.get("state") == "running" else replays.current(folder, which)
 
     @app.get("/")
     @app.get("/app.js")
@@ -302,7 +304,7 @@ def create_app(runs, token=None, mlflow_port=None):
         elif not (folder / "replay.npz").exists():
             return preparing("This run has no recording.", again=False)
         elif path:
-            port = replays.current(folder)
+            port = replays.current(folder, "viewer_port")
         else:  # only opening the page starts a replay. A view left open elsewhere, which keeps trying, must not
             try:
                 port = await asyncio.to_thread(replays.open, folder)
@@ -315,7 +317,7 @@ def create_app(runs, token=None, mlflow_port=None):
 
     @app.websocket("/api/runs/{id}/viewer")  # the view leaves out the last slash
     async def viewer_connection(browser: WebSocket, id: str):
-        await bridge(browser, await asyncio.to_thread(port_of, id, "viewer_port") or replays.current(runs.folder / id))
+        await bridge(browser, await asyncio.to_thread(port_of, id, "viewer_port"))
 
     @app.get("/mlflow")
     def to_mlflow():

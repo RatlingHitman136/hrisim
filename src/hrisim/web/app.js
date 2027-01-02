@@ -19,7 +19,10 @@ let live = null         // the connection to the shown run while it goes on
 let grid = null         // the newest grid message
 let zones = null        // the newest zones message
 let curve = []          // the last clearances of the open environment
-let tiles = { size: 0, columns: 1 }
+let recording = null    // the length and the episodes of the recording that is open
+let played = null       // the newest message about where it is
+let tries = 0           // how often to look again for a recording that is being opened
+const tiles = {}        // what each of the two grids shows: its environments, the size of a tile and how many are in a row
 
 function make(tag, text, attributes = {}) {
   const element = document.createElement(tag)
@@ -100,14 +103,18 @@ async function refresh() {
 
 function showPage() {
   const [id, open] = decodeURIComponent(location.hash.slice(1)).split("/")
-  if (open !== undefined) env = Number(open) || 0
-  if (run && run.id === id) return openEnvironment()
+  if (run && run.id === id) {
+    if (open === undefined) return
+    if (OVER.includes(run.state)) return openRecording(Number(open) || 0)
+    env = Number(open) || 0
+    return openEnvironment()
+  }
   leave()
   $("new").hidden = id !== "new"
   $("run").hidden = true
   $("empty").hidden = Boolean(id)
   if (id && id !== "new") {
-    if (open === undefined) env = 0
+    env = Number(open) || 0
     showRun(id)
   }
   showRuns()
@@ -115,11 +122,12 @@ function showPage() {
 
 function leave() {
   const old = live
-  run = live = grid = zones = null
+  run = live = grid = zones = recording = played = null
   curve = []
   old?.close()
-  $("view").hidden = true
+  $("view").hidden = $("player").hidden = true
   $("view").removeAttribute("src")
+  $("player-note").textContent = ""
 }
 
 async function showRun(id) {
@@ -134,6 +142,7 @@ async function showRun(id) {
   const before = run
   if (again) leave()
   run = found
+  run.recorded = new Set(run.recorded_envs)
   const over = OVER.includes(run.state), running = run.state === "running"
   $("run").hidden = false
   $("empty").hidden = true
@@ -152,10 +161,9 @@ async function showRun(id) {
   if (run.summary) showSummary(run.summary)
   $("files").replaceChildren(...(over ? ["Files: ", ...fileLinks()] : []))
   document.querySelector(".halves").hidden = !(running || (over && run.summary))
-  $("pick").hidden = $("live").hidden = !running
-  $("one").hidden = !running && run.recorded_env === null
-  $("play").hidden = running || run.recorded_env === null
-  $("play").textContent = `Play the recording of environment ${run.recorded_env}`
+  $("live").hidden = !running
+  $("pick").hidden = !running && !run.recorded.size
+  $("play").hidden = running || !run.recorded.size
   $("one-title").textContent = running ? "Open environment" : "Recording"
   $("env").max = (run.num_envs ?? 1) - 1
   if (!before || before.id !== id || before.state !== run.state) $("shown").value = running ? "now" : "last"
@@ -166,6 +174,9 @@ async function showRun(id) {
     $("view").hidden = false
     listen()
   } else if (over && run.summary) {
+    const open = location.hash.split("/")[1]
+    if (run.recorded.size) showChosen(run.recorded_envs[0])
+    openRecording(open === undefined ? env : Number(open) || 0)
     try {
       const last = await api(`runs/${id}/grid`)
       if (run && run.id === id) { grid = last; drawGrid() }
@@ -195,12 +206,18 @@ function showSummary(summary) {
 function listen() {
   const id = run.id, socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/runs/${id}/live`)
   live = socket
-  socket.onopen = openEnvironment
-  socket.onclose = () => { if (live === socket) { live = null; refresh() } }   // it is over, or the server went away
+  socket.onopen = () => run.state === "running" ? openEnvironment() : send({ open: env })
+  socket.onclose = () => {
+    if (live !== socket) return
+    live = null
+    if (run.state === "running") refresh()   // it is over, or the server went away
+    else if (recording) closeRecording()
+    else if (--tries > 0) setTimeout(() => { if (run?.id === id && !live && !$("view").hidden) listen() }, 500)   // it is still being opened
+  }
   socket.onmessage = event => {
     if (live !== socket) return
     const message = JSON.parse(event.data)
-    ;({ progress: showProgress, grid: m => { grid = m; drawGrid() }, env: showEnvironment, zones: showZones, answer: showAnswer })[message.type]?.(message)
+    ;({ progress: showProgress, grid: m => { grid = m; drawGrid() }, env: showEnvironment, zones: showZones, answer: showAnswer, recording: showRecording, player: showPlayer })[message.type]?.(message)
   }
 }
 
@@ -249,23 +266,18 @@ function surface(canvas, width, height) {
   return context
 }
 
+// One grid during a run. Afterwards two: the recorded environments, where a click plays one, and the others, which only show their results.
 function drawGrid() {
   if (!grid || $("all").clientWidth === 0) return
-  const canvas = $("grid"), n = grid.now.length, width = canvas.parentElement.clientWidth
-  const size = Math.max(4, Math.min(24, Math.floor(Math.sqrt(width * Math.min(width, 520) / n)))), columns = Math.floor(width / size)
-  tiles = { size, columns }
-  const context = surface(canvas, width, Math.ceil(n / columns) * size), looks = LOOKS[$("shown").value], colors = palette(), counts = looks.map(() => 0)
-  for (let i = 0; i < n; i++) {
-    counts[code(i)]++
-    drawTile(context, (i % columns) * size, Math.floor(i / columns) * size, size, looks[code(i)], colors)
-  }
-  if (run.state === "running") {
-    context.strokeStyle = colors.ink
-    context.lineWidth = 2
-    context.strokeRect((env % columns) * size, Math.floor(env / columns) * size, size - 1, size - 1)
-  }
+  const split = run.state !== "running" && run.recorded.size > 0
+  const looks = LOOKS[$("shown").value], colors = palette(), counts = looks.map(() => 0), all = [...grid.now.keys()]
+  const rest = split ? all.filter(i => !run.recorded.has(i)) : []
+  $("all-title").textContent = split ? "Recorded" : "All environments"
+  $("grid").classList.toggle("choice", split || run.state === "running")
+  $("others").hidden = !rest.length
+  drawTiles($("grid"), split ? run.recorded_envs : all, looks, colors, counts)
+  if (rest.length) drawTiles($("rest"), rest, looks, colors, counts)
   const texts = looks.map(([name], i) => `${name}: ${count(counts[i])}`)
-  canvas.setAttribute("aria-label", `${n} environments. ${texts.join(", ")}`)
   if ($("legend").children.length !== looks.length || $("legend").dataset.kind !== $("shown").value) {
     $("legend").dataset.kind = $("shown").value
     $("legend").replaceChildren(...looks.map(look => {
@@ -278,30 +290,60 @@ function drawGrid() {
   texts.forEach((text, i) => $("legend").children[i].lastChild.textContent = text)
 }
 
+// Adds what it draws to counts.
+function drawTiles(canvas, envs, looks, colors, counts) {
+  const n = envs.length, width = canvas.parentElement.clientWidth, own = looks.map(() => 0)
+  const size = Math.max(4, Math.min(24, Math.floor(Math.sqrt(width * Math.min(width, 520) / n)))), columns = Math.floor(width / size)
+  tiles[canvas.id] = { envs, size, columns }
+  const context = surface(canvas, width, Math.ceil(n / columns) * size)
+  envs.forEach((i, place) => {
+    own[code(i)]++
+    drawTile(context, (place % columns) * size, Math.floor(place / columns) * size, size, looks[code(i)], colors)
+  })
+  const open = canvas.classList.contains("choice") ? envs.indexOf(env) : -1
+  if (open >= 0) {
+    context.strokeStyle = colors.ink
+    context.lineWidth = 2
+    context.strokeRect((open % columns) * size, Math.floor(open / columns) * size, size - 1, size - 1)
+  }
+  own.forEach((found, i) => counts[i] += found)
+  canvas.setAttribute("aria-label", `${n} environments. ${looks.map(([name], i) => `${name}: ${count(own[i])}`).join(", ")}`)
+}
+
 function tileAt(event) {
-  const x = Math.floor(event.offsetX / tiles.size), i = x + tiles.columns * Math.floor(event.offsetY / tiles.size)
-  return grid && x < tiles.columns && i < grid.now.length ? i : null
+  const shown = grid && tiles[event.target.id]
+  if (!shown) return null
+  const x = Math.floor(event.offsetX / shown.size)
+  return x < shown.columns ? shown.envs[x + shown.columns * Math.floor(event.offsetY / shown.size)] ?? null : null
 }
 
 $("grid").onclick = event => {
   const i = tileAt(event)
-  if (i !== null && run.state === "running") location.hash = `${run.id}/${i}`
+  if (i !== null && $("grid").classList.contains("choice")) choose(i)
 }
-$("grid").onmousemove = event => {
-  const i = tileAt(event)
-  $("tip").hidden = i === null
-  if (i === null) return
-  const last = grid.last[i] < 0 ? "" : `, last result ${RESULTS[grid.last[i]]}${grid.violated[i] ? ", violated a zone" : ""}`
-  $("tip").textContent = `Environment ${i}: ${grid.episodes[i]} done${last}`
-  $("tip").style.top = event.offsetY + 16 + "px"
-  $("tip").style.left = Math.max(0, Math.min(event.offsetX, $("grid").clientWidth - $("tip").clientWidth)) + "px"
+for (const canvas of [$("grid"), $("rest")]) {
+  const tip = canvas.nextElementSibling
+  canvas.onmousemove = event => {
+    const i = tileAt(event)
+    tip.hidden = i === null
+    if (i === null) return
+    const last = grid.last[i] < 0 ? "" : `, last result ${RESULTS[grid.last[i]]}${grid.violated[i] ? ", violated a zone" : ""}`
+    tip.textContent = `Environment ${i}: ${grid.episodes[i]} done${last}`
+    tip.style.top = event.offsetY + 16 + "px"
+    tip.style.left = Math.max(0, Math.min(event.offsetX, canvas.clientWidth - tip.clientWidth)) + "px"
+  }
+  canvas.onmouseleave = () => { tip.hidden = true }
 }
-$("grid").onmouseleave = () => { $("tip").hidden = true }
 $("shown").onchange = drawGrid
 addEventListener("resize", drawGrid)
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { delete $("legend").dataset.kind; drawGrid() })
 
 // ---------- The open environment ----------
+
+function choose(i) {
+  if (OVER.includes(run.state)) openRecording(i, true)     // also if the address has this one already
+  location.hash = `${run.id}/${i}`
+}
 
 function openEnvironment() {
   if (!run || run.state !== "running") return
@@ -312,8 +354,8 @@ function openEnvironment() {
   drawGrid()
 }
 
-$("pick").onsubmit = event => { event.preventDefault(); location.hash = `${run.id}/${$("env").value}` }
-$("play").onclick = () => { $("view").src = `api/runs/${run.id}/viewer/`; $("view").hidden = false }
+$("pick").onsubmit = event => { event.preventDefault(); choose(Number($("env").value)) }
+$("play").onclick = () => openRecording(env, true)
 
 function showEnvironment(m) {
   if (m.env !== env) return
@@ -335,6 +377,126 @@ function showEnvironment(m) {
   $("curve-top").textContent = known.length ? (high * 1000).toFixed(0) : ""
   $("curve-low").textContent = known.length ? (low * 1000).toFixed(0) : ""
 }
+
+// ---------- The recording of a run that is over ----------
+// All browsers share one replay. So everything here only asks, and what comes back is shown.
+
+let at = 0              // the frame that is shown
+let asked = null        // the frame asked for last, and until when older messages are not believed
+let dragging = null     // while the bar is held: whether to play on afterwards
+
+// Selects the recording of this environment, and shows it if the replay is open. start: open it otherwise, which ends the one of another run.
+function openRecording(i, start = false) {
+  if (!run.recorded.has(i)) {
+    const [first, last] = [run.recorded_envs[0], run.recorded_envs.at(-1)]
+    $("player-note").textContent = !run.recorded.size ? "This run has no recording. Either its config says “record_envs: 0”, or it ended too early."
+      : `Environment ${i} was not recorded, only ${first === last ? first : `${first} to ${last}`}. “record_envs” under “output” in the config says how many are.`
+    $("env").value = env
+    return
+  }
+  $("player-note").textContent = ""
+  showChosen(i)
+  if (live) send({ open: i })                              // while it is still being opened, this is sent once it is
+  else if (start) {
+    $("view").src = `api/runs/${run.id}/viewer/`
+    $("view").hidden = false
+    tries = 120
+    listen()
+  }
+}
+
+function showChosen(i) {
+  env = i
+  $("env").value = i
+  $("one-title").textContent = `Recording of environment ${i}`
+  drawGrid()
+}
+
+function showRecording(m) {
+  recording = m
+  asked = dragging = null
+  showChosen(m.env)                                        // somebody else may have picked another one
+  $("play").hidden = true                                  // from here on there are better controls
+  $("view").hidden = $("player").hidden = !m.frames
+  $("player-note").textContent = m.frames ? "" : "The recording of this environment is empty, because the run was stopped too early."
+  $("episode").replaceChildren(...m.episodes.map((e, i) => make("option", `${e.episode + 1} of ${m.episodes.length}: ${e.result ?? "not finished"}`, { value: i })))
+  $("speed").replaceChildren(...m.speeds.map(speed => make("option", ({ .25: "¼", .5: "½" }[speed] ?? speed) + "×", { value: speed })))
+}
+
+function closeRecording() {
+  recording = played = null
+  $("view").hidden = $("player").hidden = true
+  $("view").removeAttribute("src")                         // otherwise it would try to connect for ever
+  $("play").hidden = false
+  $("player-note").textContent = "This recording was closed, because another one was opened or the server stopped."
+}
+
+function showPlayer(m) {
+  if (m.env !== recording?.env) return                     // sent before another one was opened
+  played = m
+  const length = recording.episodes[episodeOf(m.frame)].duration_s
+  $("moment").textContent = `${m.time_s.toFixed(1)} s of ${length.toFixed(1)} s`
+  $("bar").setAttribute("aria-valuetext", $("moment").textContent)
+  if (dragging !== null) return
+  $("toggle").textContent = m.playing ? "Pause" : "Play"
+  if (Number($("speed").value) !== m.speed) $("speed").value = m.speed
+  if (asked && m.sought !== asked.frame && performance.now() < asked.until) return   // sent before it knew, so the bar would jump back
+  asked = null
+  place(m.frame)
+}
+
+const episodeOf = frame => recording.episodes.findLastIndex(e => e.first <= frame)
+
+function place(frame) {
+  const i = episodeOf(frame), { first, frames } = recording.episodes[i]
+  at = frame
+  $("bar").max = frames - 1
+  $("bar").value = frame - first
+  if (Number($("episode").value) !== i) $("episode").value = i
+}
+
+function seek(frame) {
+  asked = { frame: Math.max(0, Math.min(frame, recording.frames - 1)), until: performance.now() + 1000 }
+  send({ seek: asked.frame })
+  place(asked.frame)
+}
+
+function step(frames) {
+  if (played.playing) send({ play: false })
+  seek(at + frames)
+}
+
+const toEpisode = i => seek(recording.episodes[(i + recording.episodes.length) % recording.episodes.length].first)   // after the last one comes the first
+
+$("toggle").onclick = () => send({ play: !played.playing })
+$("back").onclick = () => step(-1)
+$("forward").onclick = () => step(1)
+$("before").onclick = () => toEpisode(episodeOf(at) - 1)
+$("after").onclick = () => toEpisode(episodeOf(at) + 1)
+$("episode").onchange = () => toEpisode(Number($("episode").value))
+$("speed").onchange = () => send({ speed: Number($("speed").value) })
+$("bar").oninput = () => seek(recording.episodes[episodeOf(at)].first + Number($("bar").value))
+$("bar").onpointerdown = () => {                           // it must not run away from the hand
+  dragging = played.playing
+  if (dragging) send({ play: false })
+}
+for (const over of ["pointerup", "pointercancel", "blur"]) addEventListener(over, () => {
+  if (dragging) send({ play: true })
+  dragging = null
+})
+
+function playerKeys(event) {
+  const inView = event.view !== window, on = event.target
+  if (!recording?.frames || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+  if (on.closest("input, select, textarea") && !(on === $("bar") && event.key === " ")) return
+  if (event.key === " " && !on.closest("button, a, summary")) $("toggle").click()
+  else if (event.key === "ArrowLeft" && !inView) step(-1)  // in the 3D view they move the camera
+  else if (event.key === "ArrowRight" && !inView) step(1)
+  else return
+  event.preventDefault()
+}
+addEventListener("keydown", playerKeys)
+$("view").onload = () => $("view").contentWindow.addEventListener("keydown", playerKeys)   // its own document, so keys pressed there don't arrive here
 
 // ---------- Zones ----------
 

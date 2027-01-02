@@ -36,14 +36,17 @@ def show(summary):
         print(f"Warning: {warning}")
 
 
-def replay(folder, port):
+def replay(folder, port, live_port, env):
     from hrisim.runs.viewer import replay
 
     if not (folder / "replay.npz").exists():
-        print(f"{folder} has no recording. Runs keep one unless output.record_env is null.", file=sys.stderr)
+        print(f"{folder} has no recording. Runs keep one unless output.record_envs is 0.", file=sys.stderr)
         return 1
     try:
-        shown = replay(folder, port)
+        shown = replay(folder, port, live_port, env)
+    except ValueError as error:
+        print(f"Cannot replay: {error}", file=sys.stderr)
+        return 1
     except KeyError:
         print(f"{folder} was recorded by an older version, which cannot be played any more.", file=sys.stderr)
         return 1
@@ -67,9 +70,11 @@ def main(arguments=None):
             command.add_argument("--device", help="cuda:0 or cpu, which is much slower. Otherwise the GPU if there is one")
             command.add_argument("--processes", type=int, help="how many share the work. Otherwise 1, or as many as before when a run goes on")
     command.add_argument("--folder", help=argparse.SUPPRESS)  # used by the website server, which makes the folder itself
-    command = commands.add_parser("replay", help="watch the recorded environment of a run in the browser")
+    command = commands.add_parser("replay", help="watch a recorded environment of a run in the browser")
     command.add_argument("folder")
+    command.add_argument("--env", type=int, help="which environment, otherwise the first that was recorded")
     command.add_argument("--port", type=int, help="where to show it, otherwise any free port")
+    command.add_argument("--live-port", type=int, help=argparse.SUPPRESS)  # where the website server controls it
     command.add_argument("--allow", action="append", default=[], metavar="MODULE:CLASS", help=own)
     command = commands.add_parser("serve", help="start the website")
     command.add_argument("--host", default="127.0.0.1", help="127.0.0.1 (default) for this computer only, 0.0.0.0 for the whole network, with a token")
@@ -90,7 +95,7 @@ def main(arguments=None):
         print(f"--allow: {error}", file=sys.stderr)
         return 1
     if options.command == "replay":
-        return replay(Path(options.folder), options.port)
+        return replay(Path(options.folder), options.port, options.live_port, options.env)
     if options.command == "serve":
         from hrisim.server.app import serve
 

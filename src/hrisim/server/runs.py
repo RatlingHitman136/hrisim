@@ -22,7 +22,7 @@ from websockets.sync.client import connect
 
 from hrisim.cli import RESULTS
 from hrisim.config import ConfigError, check
-from hrisim.runs.folders import alive, new_folder, process_start, read_json, write_status
+from hrisim.runs.folders import alive, new_folder, process_start, read_json, recorded, write_status
 
 ACTIVE = ("starting", "running")  # these use the GPU
 CHECKPOINT = "checkpoint.npz"  # what a run can go on from, see checkpoint.py
@@ -111,14 +111,13 @@ class Runs:
         return [run for _, run in sorted(runs, key=lambda pair: pair[0], reverse=True)]
 
     def detail(self, folder):
-        """The run as in the list, with its summary, number of environments and recorded environment."""
+        """The run as in the list, with its summary, number of environments and which of them were recorded."""
         try:
             config = yaml.safe_load((folder / "config.resolved.yaml").read_text())
         except (OSError, yaml.YAMLError):
             config = {}
-        recorded = config.get("output", {}).get("record_env") if (folder / "replay.npz").exists() else None
         return self.describe(folder) | {
-            "summary": read_json(folder / "summary.json") or None, "num_envs": config.get("run", {}).get("num_envs"), "recorded_env": recorded,
+            "summary": read_json(folder / "summary.json") or None, "num_envs": config.get("run", {}).get("num_envs"), "recorded_envs": recorded(folder),
         }  # fmt: skip
 
     def add(self, text, processes=1):

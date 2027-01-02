@@ -250,10 +250,24 @@ Everything under `solver` is *experimental*. These settings belong to the physic
 | Field | Meaning | Default |
 | --- | --- | --- |
 | `folder` | Where run folders are created | `runs` |
-| `record_env` | Index of the environment saved for replay, or `null` for none. Its counted episodes are kept, 20 frames per simulated second | 0 |
+| `record_envs` | How many environments are saved for replay, counted from the first. 0 for none. See [below](#what-is-recorded) | 32 |
 | `checkpoint_minutes` | Time between [checkpoints](../architecture.md#starting-stopping-and-resuming), in real minutes | 10 |
 
-A resumed run keeps its finished episodes. Those that were still going start again from their beginning, with the same starting conditions.
+A resumed run keeps its finished episodes. Those that were still going start again from their beginning, with the same starting conditions. It goes on recording the same environments.
+
+#### What is recorded
+
+Of each recorded environment, the counted episodes are kept with 20 frames per simulated second, and every contact with the person. A number larger than `num_envs` records all of them.
+
+| For an arm with a person | In memory | In `replay.npz` |
+| --- | --- | --- |
+| One frame | 1.8 KB | About 0.3 KB |
+| One environment for a simulated minute | 2.1 MB | About 0.3 MB |
+| 32 environments, five episodes of 15 s | Up to 86 MB | Up to about 14 MB |
+| 1,024 environments, the same | Up to 2.7 GB | Up to about 430 MB |
+
+- **Everything stays in memory until the end,** and needs twice as much while it is saved.
+- **More than half of a frame is zones,** because it has room for all 16 slots of `zones.capacity`. They hardly change, so in the file the poses of the robot and the person take the most.
 
 ## Random values
 

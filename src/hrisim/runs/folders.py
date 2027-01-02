@@ -7,7 +7,11 @@ import contextlib
 import json
 import socket
 import time
+import zipfile
 from pathlib import Path
+
+import numpy as np
+import yaml
 
 
 def free_port():
@@ -63,3 +67,14 @@ def read_json(path):
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
+
+
+def recorded(folder):
+    """The environments of a run that can be replayed."""
+    try:
+        with np.load(folder / "replay.npz") as data:
+            if "environments" in data:
+                return data["environments"].tolist()
+        return [yaml.safe_load((folder / "config.resolved.yaml").read_text())["output"].get("record_env", 0)]  # older recordings have only this one
+    except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile):
+        return []  # none, or damaged

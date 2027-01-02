@@ -11,13 +11,15 @@ import queue
 import threading
 import time
 
+import numpy as np
 import torch
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
+from hrisim.simulator.contact import NOTED, read
 from hrisim.simulator.metrics import RESULTS
 from hrisim.simulator.statistics import rate
-from hrisim.runs.viewer import Frames
+from hrisim.runs.viewer import SHOWN_S, Frames
 from hrisim.simulator.zones import NOT_VALID
 
 UPDATES_PER_SECOND = 20
@@ -31,7 +33,9 @@ class Channel:
     `send` replaces the latest message of its kind, so a slow listener skips some. Answers to requests are never skipped.
     """
 
-    def __init__(self):
+    def __init__(self, port=0):
+        """port: 0 takes any that is free."""
+        self.port = port
         self.requests, self.latest, self.version, self.clients = queue.Queue(), {}, 0, 0
         self.answers = []  # (number, text), the last 100
         ready = threading.Event()
@@ -41,7 +45,7 @@ class Channel:
 
     async def _serve(self, ready):
         # Browsers always say where a page came from, so `None` lets in only programs such as the website server.
-        async with serve(self._client, "127.0.0.1", 0, origins=[None], max_size=2**20) as server:
+        async with serve(self._client, "127.0.0.1", self.port, origins=[None], max_size=2**20) as server:
             self.port, self.loop = server.sockets[0].getsockname()[1], asyncio.get_running_loop()
             self.done = self.loop.create_future()
             ready.set()
@@ -62,9 +66,10 @@ class Channel:
                     request = json.loads(message)
                     if not isinstance(request, dict):
                         raise ValueError
+                    json.dumps(request, allow_nan=False)  # the answer repeats it, and browsers cannot read NaN or Infinity
                     self.requests.put(request)
                 except ValueError:
-                    self.answer({"ok": False, "message": "a request must be a JSON object"})
+                    self.answer({"ok": False, "message": "a request must be a JSON object, without NaN or Infinity"})
 
         reading = asyncio.ensure_future(read())
         try:
@@ -113,6 +118,7 @@ class Live:
         self.sim, self.channel, self.viewer, self.log = simulation, channel, viewer, log
         self.frames, self.open, self.changes = Frames(simulation), 0, []
         self.shown = self.counted = 0.0
+        self.noting, self.hits = -1, []  # the environment whose contacts are noted, and when each was first seen
         self.has_objects = simulation.objects.position.shape[1] > 0
 
     def handle(self, simulated_s):
@@ -161,6 +167,10 @@ class Live:
             self.channel.send("progress", self.progress(simulated_s, real_s))
             self.channel.send("grid", self.grid())
         watched = self.channel.watched or (self.viewer is not None and self.viewer.watched)
+        env = self.open if watched else -1
+        if self.sim.noted and env != self.noting:  # so nothing from before, or from another environment, is ever shown
+            self.noting, self.hits = env, []
+            self.sim.noted.watch(env)
         if watched and now - self.shown >= 1 / UPDATES_PER_SECOND:
             self.shown = now
             self.send_env()
@@ -197,12 +207,18 @@ class Live:
         target = sim.objects.position[env, 0] if self.has_objects else sim.physics.body_q[env, main, :3]
         numbers = torch.stack([
             totals["window"][env], totals["window_near"][env], sim.physics.body_qd[env, main, :3].norm(), (target - sim.task.goal()[0][env]).norm(),
-            sim.episode[env].float(), (totals["violated"][env] > 0).float(),
+            sim.episode[env].float(), (totals["violated"][env] > 0).float(), sim.ended[env].float(),
         ])  # fmt: skip
-        row = torch.cat([numbers, self.frames.pack(env)]).cpu().numpy()
+        hits = [sim.noted.take()] if sim.noted else []
+        row = torch.cat([numbers, self.frames.pack(env), *hits]).cpu().numpy()
         totals["window"][env] = NOT_VALID
         totals["window_near"][env] = NOT_VALID
-        frame = self.frames.unpack(row[6:])
+        frame = self.frames.unpack(row[7 : 7 + self.frames.size])
+        if hits:
+            episode = row[4] - row[6]  # once an episode ended, `sim.episode` is the next one, while the frame still shows the old one
+            self.hits += [(self.shown, hit) for hit in read(row[7 + self.frames.size :])[0]]
+            self.hits = [(seen, hit) for seen, hit in self.hits if self.shown - seen < SHOWN_S and hit[0] == episode]
+            frame["contacts"] = np.array([hit for _, hit in self.hits]).reshape(-1, len(NOTED))
         if self.viewer is not None:
             self.viewer.show(frame)
         self.channel.send("env", {

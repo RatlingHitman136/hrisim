@@ -18,7 +18,7 @@ from test_live import rows
 from hrisim import cli
 from hrisim.runs import checkpoint, runner, tracking
 from hrisim.runs.checkpoint import FILE, CannotResume
-from hrisim.runs.folders import read_json
+from hrisim.runs.folders import read_json, recorded
 from hrisim.runs.live import Live
 from hrisim.simulator.loop import Simulation
 
@@ -65,9 +65,32 @@ def test_a_run_stopped_halfway_and_resumed_equals_one_that_never_stopped(tmp_pat
     assert resumed["episodes"] == summary["episodes"] and resumed["speed"]["simulated_s"] >= summary["speed"]["simulated_s"], "with the time before the break"
     assert not (folder / FILE).exists() and not (whole / FILE).exists(), "a finished run has nothing to go on with"
     for path in (whole, folder):  # the recording has every counted episode once, also after the break
-        frames = np.load(path / "replay.npz")["frames"]
-        assert sorted(set(frames[:, 1])) == [0, 1, 2] and (np.diff(frames[:, 0]) < 0).sum() == 2
-        assert abs(len(frames) * 0.05 - sum(float(r["duration_s"]) for r in rows(path) if r["environment"] == "0")) < 0.3
+        assert recorded(path) == list(range(8)), "a small run records all of them"
+        for env in range(8):
+            frames = np.load(path / "replay.npz")[f"frames_{env}"]
+            assert sorted(set(frames[:, 1])) == [0, 1, 2] and (np.diff(frames[:, 0]) < 0).sum() == 2
+            assert abs(len(frames) * 0.05 - sum(float(r["duration_s"]) for r in rows(path) if r["environment"] == str(env))) < 0.3
+
+
+def test_a_run_of_an_older_version_goes_on_with_its_one_environment(tmp_path, device, monkeypatch):
+    config = make_config(run={"num_envs": 3, "episodes_per_env": 2, "episode_length_s": 0.5}, output={"folder": str(tmp_path)})
+    with stop_after(monkeypatch, 0.7):
+        folder, part = runner.run(config, device=device)
+    assert part["episodes"]["total"] == 3
+    with np.load(folder / "replay.npz") as data:
+        old = {name: data[name] for name in data if name != "environments" and not name.startswith(("frames_", "contacts_"))} | {"frames": data["frames_1"]}
+    np.savez_compressed(folder / "replay.npz", **old)
+    saved, resolved = dict(np.load(folder / FILE)), yaml.safe_load((folder / "config.resolved.yaml").read_text())
+    for known in (before := json.loads(str(saved["settings"])), resolved):  # where it said which one, instead of how many
+        del known["output"]["record_envs"]
+        known["output"]["record_env"] = 1
+    np.savez(folder / FILE, **saved | {"settings": json.dumps(before, sort_keys=True)})
+    (folder / "config.resolved.yaml").write_text(yaml.safe_dump(resolved))
+    assert recorded(folder) == [1]
+    runner.run(config, device=device, folder=folder, resume=True)
+    assert recorded(folder) == [1]
+    frames = np.load(folder / "replay.npz")["frames_1"]
+    assert sorted(set(frames[:, 1])) == [0, 1] and len(frames) == pytest.approx(20, abs=2)
 
 
 def test_zone_changes_last_beyond_a_break(tmp_path, device, monkeypatch):

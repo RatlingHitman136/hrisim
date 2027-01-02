@@ -78,8 +78,9 @@ class Simulation:
         extra = list(self.task.extra_metrics())
         target = config.run.target_precision
         most = target.max_rounds if target else config.run.episodes_per_env
-        self.contact = Contact(config.human.body_parts, self.human, self.zones.links, self.physics, self.robot, objects[0].mass if objects else 0.0, device) if self.human else None
         self.metrics = Metrics(n, config.run.episodes_per_env, most, config.zones.capacity, self.physics, self.robot, self.human, config.monitor.near_distance, self.dt, self.period, device, extra, self.collisions, config.judges_contact)
+        self.contact = Contact(config.human.body_parts, self.human, self.zones.links, self.physics, self.robot, objects[0].mass if objects else 0.0, self.metrics.wp.tick, wp.from_torch(self.episode), device) if self.human else None
+        self.noted = self.contact.noted if self.contact else None  # single contacts, for the live view
         inverse = (lambda: InverseKinematics(self.robot, n, device)) if arm else None
         self.controller = config.controller_class(SimpleNamespace(**context, inverse_kinematics=inverse), config.controller_params)
         self.filters = [found(SimpleNamespace(**context), params) for _, found, params in config.filters]
@@ -299,6 +300,19 @@ class Simulation:
                 return True
             metrics.count_rounds(metrics.rounds + 1)  # only now, when the last round is complete: quick episodes must not count more
         return False
+
+    def record(self, envs):
+        """Note every contact of these environments with the person, numbered as in the whole run."""
+        if self.contact:
+            self.contact.record([env - self.first for env in envs if 0 <= env - self.first < self.config.run.num_envs])
+
+    def new_contacts(self):
+        """Those contacts since the last call, if there is a person: the environment and then `contact.NOTED`, and how many are missing. This waits for the GPU."""
+        if not self.contact:
+            return []
+        contacts, lost = self.contact.logged()
+        contacts[:, 0] += self.first
+        return [(contacts, lost)]
 
     def new_transitions(self):
         """What the person did since the last call, if they have a behavior. This waits for the GPU."""
