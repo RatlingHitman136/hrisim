@@ -272,7 +272,7 @@ function drawGrid() {
   const split = run.state !== "running" && run.recorded.size > 0
   const looks = LOOKS[$("shown").value], colors = palette(), counts = looks.map(() => 0), all = [...grid.now.keys()]
   const rest = split ? all.filter(i => !run.recorded.has(i)) : []
-  $("all-title").textContent = split ? "Recorded environments, click one to watch it" : "All environments"
+  $("all-title").textContent = split ? "Recorded" : "All environments"
   $("grid").classList.toggle("choice", split || run.state === "running")
   $("others").hidden = !rest.length
   drawTiles($("grid"), split ? run.recorded_envs : all, looks, colors, counts)
